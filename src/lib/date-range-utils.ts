@@ -24,6 +24,14 @@ export function isSameDay(a: Date, b: Date): boolean {
   );
 }
 
+/** Inclusive calendar-day count between range.from and range.to (DST-safe). */
+export function countRangeDays(range: DateRange | undefined): number {
+  if (!range?.from) return 0;
+  const fromStart = startOf(range.from).getTime();
+  const toStart = startOf(range.to ?? range.from).getTime();
+  return Math.max(1, Math.round(Math.abs(toStart - fromStart) / 86_400_000) + 1);
+}
+
 /** Normalize a DateRange so that from is start-of-day (00:00:00) and to is end-of-day (23:59:59) */
 export function normalizeDateRange(range: DateRange | undefined): DateRange | undefined {
   if (!range?.from) return undefined;

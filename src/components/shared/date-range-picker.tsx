@@ -9,11 +9,11 @@ import { Separator } from "@/components/ui/separator";
 import {
   DATE_PRESETS,
   type DatePreset,
+  countRangeDays,
   endOf,
   formatDateRange,
   getActivePreset,
   isSameDay,
-  normalizeDateRange,
   startOf,
 } from "@/lib/date-range-utils";
 import { cn } from "@/lib/utils";
@@ -41,32 +41,37 @@ export function DateRangePicker({
 }: DateRangePickerProps) {
   const [open, setOpen] = useState(false);
   const [pendingRange, setPendingRange] = useState<DateRange | undefined>(value);
+  const [month, setMonth] = useState<Date>(() => value?.from ?? new Date());
 
-  // Keep pendingRange in sync with value whenever popover opens or prop changes
+  // Keep pendingRange and displayed month in sync whenever popover opens or value changes
   useEffect(() => {
     setPendingRange(value);
+    if (open) {
+      setMonth(value?.from ?? new Date());
+    }
   }, [value, open]);
 
   const activePreset = getActivePreset(value);
   const label = formatDateRange(value, placeholder);
+  const selectedDayCount = countRangeDays(pendingRange);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
-      // If user closed popover while having selected a start day without end day
-      if (pendingRange?.from && !pendingRange.to) {
-        const single = {
-          from: startOf(pendingRange.from),
-          to: endOf(pendingRange.from),
-        };
-        onValueChange(single);
-      }
+      // Discard incomplete selection if user closes without applying or picking an end date
+      setPendingRange(value);
     }
     setOpen(nextOpen);
   };
 
-  const handleSelect = (range: DateRange | undefined, selectedDay: Date) => {
-    // If react-day-picker unselects (user clicked start day again)
-    if (!range) {
+  const handleSelect = (_range: DateRange | undefined, selectedDay: Date) => {
+    // Start a new range when nothing is chosen yet OR a full range is already chosen
+    if (!pendingRange?.from || pendingRange.to) {
+      setPendingRange({ from: startOf(selectedDay), to: undefined });
+      return;
+    }
+
+    // Second click on the same start day finalizes a 1-day range
+    if (isSameDay(pendingRange.from, selectedDay)) {
       const single = { from: startOf(selectedDay), to: endOf(selectedDay) };
       setPendingRange(single);
       onValueChange(single);
@@ -74,30 +79,18 @@ export function DateRangePicker({
       return;
     }
 
-    // If user clicked the same day when from was already chosen
-    if (pendingRange?.from && isSameDay(pendingRange.from, selectedDay) && !pendingRange.to) {
-      const single = { from: startOf(selectedDay), to: endOf(selectedDay) };
-      setPendingRange(single);
-      onValueChange(single);
-      setOpen(false);
-      return;
-    }
-
-    // If both from and to are selected (a range)
-    if (range.from && range.to) {
-      const normalized = {
-        from: startOf(range.from),
-        to: endOf(range.to),
-      };
-      setPendingRange(normalized);
-      onValueChange(normalized);
-      setOpen(false);
-      return;
-    }
-
-    // Only from is selected so far:
-    const partial = { from: range?.from ? startOf(range.from) : undefined, to: undefined };
-    setPendingRange(partial);
+    // Second click on a different day finalizes the ordered [from, to] range
+    const [first, second] =
+      selectedDay.getTime() < pendingRange.from.getTime()
+        ? [selectedDay, pendingRange.from]
+        : [pendingRange.from, selectedDay];
+    const normalized = {
+      from: startOf(first),
+      to: endOf(second),
+    };
+    setPendingRange(normalized);
+    onValueChange(normalized);
+    setOpen(false);
   };
 
   const handleApplyPending = () => {
@@ -185,8 +178,10 @@ export function DateRangePicker({
             <div className="flex flex-col">
               <Calendar
                 mode="range"
+                resetOnSelect
                 numberOfMonths={1}
-                {...(pendingRange?.from ? { defaultMonth: pendingRange.from } : {})}
+                month={month}
+                onMonthChange={setMonth}
                 {...(pendingRange ? { selected: pendingRange } : {})}
                 onSelect={handleSelect}
                 className="p-2 sm:[--cell-size:2.1rem]"
@@ -195,9 +190,9 @@ export function DateRangePicker({
                 <span className="text-xs text-muted-foreground truncate max-w-[180px]">
                   {pendingRange?.from
                     ? pendingRange.to
-                      ? isSameDay(pendingRange.from, pendingRange.to)
+                      ? selectedDayCount === 1
                         ? "1 ngày đã chọn"
-                        : `${Math.round((pendingRange.to.getTime() - pendingRange.from.getTime()) / 86400000) + 1} ngày đã chọn`
+                        : `${selectedDayCount} ngày đã chọn`
                       : "Chọn ngày kết thúc"
                     : "Chọn ngày bắt đầu"}
                 </span>

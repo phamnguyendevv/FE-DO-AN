@@ -122,12 +122,12 @@ function CustomersPage() {
     setForm(
       customer
         ? {
-            name: customer.name,
-            phone: customer.phone,
-            email: customer.email || "",
-            address: customer.address || "",
-            note: customer.note || "",
-          }
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email || "",
+          address: customer.address || "",
+          note: customer.note || "",
+        }
         : { name: "", phone: "", email: "", address: "", note: "" },
     );
   };
@@ -166,7 +166,7 @@ function CustomersPage() {
       header: "Khách hàng",
       cell: (row) => (
         <button
-          className="text-left font-medium hover:underline text-blue-600"
+          className="text-left font-medium hover:underline text-primary"
           onClick={() => viewDetails(row)}
         >
           {row.name}
@@ -208,9 +208,9 @@ function CustomersPage() {
         </PageHeader>
 
         {/* Quick Add Section */}
-        <div className="mb-6 p-4 border rounded-lg bg-blue-50 space-y-3">
-          <h3 className="font-semibold text-sm flex items-center gap-2">
-            <Plus className="h-4 w-4 text-blue-600" />
+        <div className="mb-6 p-4 border rounded-lg bg-card text-card-foreground space-y-3">
+          <h3 className="font-semibold text-sm flex items-center gap-2 text-foreground">
+            <Plus className="h-4 w-4 text-primary" />
             Đăng ký khách hàng nhanh
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
@@ -219,14 +219,14 @@ function CustomersPage() {
               value={quickAddName}
               onChange={(e) => setQuickAddName(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleQuickAdd()}
-              className="bg-white"
+              className="bg-background"
             />
             <Input
               placeholder="SĐT (bắt buộc)"
               value={quickAddPhone}
               onChange={(e) => setQuickAddPhone(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleQuickAdd()}
-              className="bg-white"
+              className="bg-background"
             />
             <Button
               onClick={handleQuickAdd}
@@ -248,12 +248,12 @@ function CustomersPage() {
               </Button>
             )}
           </div>
-          <p className="text-xs text-blue-600">
+          <p className="text-xs text-muted-foreground">
             💡 Tip: Chỉ cần nhập tên + SĐT, rồi sau khi bán hàng tại POS sẽ auto-save toàn bộ.
           </p>
         </div>
-        <div className="mb-4 flex gap-2">
-          <Search className="mt-2 h-4 w-4" />
+        <div className="mb-4 flex items-center gap-2">
+          <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
           <Input
             placeholder="Nhập tên hoặc số điện thoại khách hàng..."
             value={searchInput}
@@ -296,8 +296,8 @@ function CustomersPage() {
 
         <>
           {dialogOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
-              <div className="w-full max-w-lg space-y-3 rounded-lg bg-background p-6">
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+              <div className="w-full max-w-lg space-y-3 rounded-lg border bg-card text-card-foreground p-6 shadow-lg">
                 <h2 className="text-lg font-semibold">
                   {editing ? "Sửa khách hàng" : "Thêm khách hàng"}
                 </h2>
@@ -320,8 +320,8 @@ function CustomersPage() {
           )}
 
           {detailOpen && viewing && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
-              <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg bg-background p-6 space-y-4">
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+              <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg border bg-card text-card-foreground p-6 space-y-4 shadow-lg">
                 {/* Header */}
                 <div className="flex items-start justify-between border-b pb-4">
                   <div>
@@ -378,7 +378,7 @@ function CustomersPage() {
                   </div>
                   <div className="text-center">
                     <div className="flex justify-center mb-1">
-                      <DollarSign className="h-5 w-5 text-green-600" />
+                      <DollarSign className="h-5 w-5 text-success" />
                     </div>
                     <p className="text-2xl font-bold">
                       {Number(viewing.totalSpent || 0).toLocaleString("vi-VN", {
@@ -390,7 +390,7 @@ function CustomersPage() {
                   </div>
                   <div className="text-center">
                     <div className="flex justify-center mb-1">
-                      <Calendar className="h-5 w-5 text-blue-600" />
+                      <Calendar className="h-5 w-5 text-primary" />
                     </div>
                     <p className="text-sm font-semibold">
                       {viewing.lastOrderAt
@@ -421,7 +421,7 @@ function CustomersPage() {
                             <p className="font-semibold">
                               {Number(order.total).toLocaleString("vi-VN")} đ
                             </p>
-                            <p className="text-xs px-2 py-1 rounded bg-blue-100 text-blue-700">
+                            <p className="text-xs px-2 py-1 rounded bg-primary/10 text-primary">
                               {order.status}
                             </p>
                           </div>
