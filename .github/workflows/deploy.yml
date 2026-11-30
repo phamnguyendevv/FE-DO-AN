@@ -1,0 +1,164 @@
+name: Frontend CI/CD
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build:
+    name: Build and Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Run tests
+        run: npm test -- --passWithNoTests
+
+      - name: Build Frontend
+        run: npm run build
+
+  build-and-push:
+    name: Build and Push Docker Image
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VITE_API_BASE=${{ vars.VITE_API_BASE || secrets.VITE_API_BASE || 'https://api.zymail.site' }}
+            VITE_API_PREFIX=${{ vars.VITE_API_PREFIX || '/api/v1' }}
+            VITE_SEPAY_BANK=${{ vars.VITE_SEPAY_BANK || secrets.VITE_SEPAY_BANK || 'MBBank' }}
+            VITE_SEPAY_ACCOUNT=${{ vars.VITE_SEPAY_ACCOUNT || secrets.VITE_SEPAY_ACCOUNT || '' }}
+            VITE_SEPAY_ACCOUNT_NAME=${{ vars.VITE_SEPAY_ACCOUNT_NAME || secrets.VITE_SEPAY_ACCOUNT_NAME || '' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to VPS
+    needs: build-and-push
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Copy docker-compose.yml to VPS
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          source: docker-compose.yml
+          target: /opt/fe-do-an
+
+      - name: Pull and restart container via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -e
+            cd /opt/fe-do-an
+
+            if [ ! -f .env ]; then
+              echo "Missing /opt/fe-do-an/.env. Create it from .env.example before deploying." >&2
+              exit 1
+            fi
+
+            export FE_IMAGE="${{ env.REGISTRY }}/$(echo '${{ env.IMAGE_NAME }}' | tr '[:upper:]' '[:lower:]'):latest"
+
+            docker compose pull
+            docker compose up -d --remove-orphans
+            docker image prune -f
+
+      - name: Check frontend health
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -e
+            cd /opt/fe-do-an
+
+            for i in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:3001/robots.txt >/dev/null; then
+                echo "Frontend is healthy!"
+                exit 0
+              fi
+              echo "Waiting for frontend to be ready ($i/30)..."
+              sleep 2
+            done
+
+            echo "Frontend health check failed!" >&2
+            docker compose logs --tail=50 fe >&2 || true
+            exit 1
+
+      - name: Check public domain health
+        run: curl -fsS https://zymail.site >/dev/null
