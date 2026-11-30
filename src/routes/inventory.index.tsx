@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ArrowDownUp,
   Boxes,
-  ClipboardCheck,
   Download,
   FileSpreadsheet,
   PackageX,
@@ -43,7 +42,7 @@ export const Route = createFileRoute("/inventory/")({
       { title: "Kho hàng — BookStock" },
       {
         name: "description",
-        content: "Tổng quan tồn kho, phiếu nhập, phiếu xuất, sổ kho và kiểm kê tồn kho.",
+        content: "Tổng quan tồn kho, phiếu nhập, phiếu xuất và sổ kho.",
       },
       { property: "og:title", content: "Kho hàng — BookStock" },
       { property: "og:description", content: "Theo dõi tồn kho, nhập xuất và cảnh báo hết hàng." },
@@ -177,7 +176,7 @@ const movementTypeMap: Record<
   EXPORT: { label: "Xuất kho", tone: "negative" },
   SALE: { label: "Bán hàng", tone: "brand" },
   RESTOCK: { label: "Hoàn hàng", tone: "warning" },
-  ADJUST: { label: "Kiểm kê/Cân bằng", tone: "neutral" },
+  ADJUST: { label: "Điều chỉnh kho", tone: "neutral" },
 };
 
 const movementColumns: DataTableColumn<StockMovement>[] = [
@@ -208,14 +207,18 @@ const movementColumns: DataTableColumn<StockMovement>[] = [
     header: "Biến động",
     align: "right",
     sortable: true,
-    value: (m) => m.quantity,
+    value: (m) => Math.abs(m.quantity),
     cell: (m) => {
-      const isPositive = m.type === "IMPORT" || m.type === "RESTOCK";
+      const isPositive =
+        m.type === "IMPORT" ||
+        m.type === "RESTOCK" ||
+        (m.type === "ADJUST" && m.afterStock >= m.beforeStock);
+      const qty = Math.abs(m.quantity);
       return (
         <span
           className={`tabular-nums font-semibold ${isPositive ? "text-emerald-600" : "text-rose-600"}`}
         >
-          {isPositive ? `+${m.quantity}` : `-${m.quantity}`}
+          {isPositive ? `+${qty}` : `-${qty}`}
         </span>
       );
     },
@@ -260,7 +263,7 @@ function InventoryPage() {
       <PageContainer>
         <PageHeader
           title="Kho hàng"
-          description="Theo dõi tồn kho, phiếu nhập xuất, sổ kho và kiểm kê định kỳ."
+          description="Theo dõi tồn kho, phiếu nhập xuất và sổ kho."
           actions={
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={() => exportBooksToExcel(books)}>
@@ -269,13 +272,6 @@ function InventoryPage() {
               <Button size="sm" variant="outline" onClick={() => exportMovementsToExcel(movements)}>
                 <FileSpreadsheet className="mr-1.5 h-4 w-4" /> Xuất Sổ kho
               </Button>
-              <Can I="create" a="StockMovement">
-                <Button size="sm" variant="outline" asChild>
-                  <Link to="/inventory/audit">
-                    <ClipboardCheck className="mr-1.5 h-4 w-4" /> Kiểm kê kho
-                  </Link>
-                </Button>
-              </Can>
               <Can I="create" a="ExportReceipt">
                 <Button size="sm" variant="outline" asChild>
                   <Link to="/inventory/export">

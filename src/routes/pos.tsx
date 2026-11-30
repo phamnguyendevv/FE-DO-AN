@@ -20,6 +20,7 @@ import {
   ShoppingCart,
   Trash2,
   UserCheck,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -48,6 +49,14 @@ const normalizePhone = (phone: string): string => {
   if (!phone) return "";
   const digits = phone.replace(/\D/g, "");
   return digits.startsWith("84") ? `0${digits.slice(2)}` : digits;
+};
+
+const createPosOrderCode = (previousCode?: string): string => {
+  let next = `DH-${Date.now().toString().slice(-6)}`;
+  if (previousCode && next === previousCode) {
+    next = `DH-${((Date.now() + 1) % 1000000).toString().padStart(6, "0")}`;
+  }
+  return next;
 };
 
 export const Route = createFileRoute("/pos")({
@@ -140,9 +149,10 @@ export function PosPage() {
   const [sepayConfirmed, setSepayConfirmed] = useState(false);
   const [sepayOrderCreated, setSepayOrderCreated] = useState(false);
   const [isCreatingSepayOrder, setIsCreatingSepayOrder] = useState(false);
+  const [isCancellingSepay, setIsCancellingSepay] = useState(false);
   const [sepayCreatedOrderId, setSepayCreatedOrderId] = useState<number | string | null>(null);
   const isSepayOrderLocked =
-    paymentMethod === "SEPAY" && (sepayOrderCreated || isCreatingSepayOrder);
+    paymentMethod === "SEPAY" && (sepayOrderCreated || isCreatingSepayOrder || isCancellingSepay);
   const sepayOrderPromiseRef = useRef<Promise<number | string | null> | null>(null);
   const sepayFinalizingRef = useRef(false);
 
@@ -157,14 +167,15 @@ export function PosPage() {
     orderData?: any;
   } | null>(null);
   const autoCloseTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const pendingAutoPrintRef = useRef(false);
+  const printDialogOpenRef = useRef(printDialogOpen);
+  printDialogOpenRef.current = printDialogOpen;
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const printRef = useRef<HTMLDivElement>(null);
 
   // Order code for current transaction & SePay VietQR (use DH- prefix to match SePay webhook filter)
-  const [posOrderCode, setPosOrderCode] = useState<string>(
-    () => `DH-${Date.now().toString().slice(-6)}`,
-  );
+  const [posOrderCode, setPosOrderCode] = useState<string>(() => createPosOrderCode());
   const currentOrderCode = posOrderCode;
 
   // Filtered books (using deferredSearch for 60fps responsiveness during typing)
@@ -290,27 +301,47 @@ export function PosPage() {
     setSepayOrderCreated(false);
     setSepayCreatedOrderId(null);
     setIsCreatingSepayOrder(false);
+    setIsCancellingSepay(false);
     sepayOrderPromiseRef.current = null;
     sepayFinalizingRef.current = false;
     setPaymentMethod("CASH");
     setCustomerName("Khách lẻ");
     setCustomerPhone("");
-    setPosOrderCode(`DH-${Date.now().toString().slice(-6)}`);
+    setPosOrderCode((prev) => createPosOrderCode(prev));
     setCheckoutDeadline(null);
     setCheckoutSecondsRemaining(0);
     setMobileTab("products");
   }, [setCustomerName, setCustomerPhone]);
 
   const cancelSepayReservation = useCallback(async () => {
-    if (sepayCreatedOrderId === null) return true;
+    let targetOrderId = sepayCreatedOrderId;
+    if (targetOrderId === null && sepayOrderPromiseRef.current) {
+      targetOrderId = await sepayOrderPromiseRef.current;
+    }
+    if (targetOrderId === null) {
+      setSepayOrderCreated(false);
+      return true;
+    }
+
     try {
-      await orderApi.updateStatus(sepayCreatedOrderId, "CANCELLED");
+      try {
+        const statusRes = await sepayApi.checkOrderStatus(posOrderCode);
+        if (statusRes?.found && statusRes.payment === "PAID") {
+          toast.warning(
+            "Đơn hàng đã nhận được thanh toán SePay, không thể hủy! Vui lòng kiểm tra lại.",
+          );
+          return false;
+        }
+      } catch {
+        // Nếu kiểm tra trạng thái lỗi tạm thời, tiếp tục gọi API hủy để backend xác thực
+      }
+
+      await orderApi.updateStatus(targetOrderId, "CANCELLED");
+      void queryClient.invalidateQueries({ queryKey: ["books", "live-list"] });
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
       setSepayCreatedOrderId(null);
       setSepayOrderCreated(false);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["books", "live-list"] }),
-        queryClient.invalidateQueries({ queryKey: ["orders"] }),
-      ]);
+      setPosOrderCode((prev) => createPosOrderCode(prev));
       return true;
     } catch (error) {
       toast.error(
@@ -318,24 +349,77 @@ export function PosPage() {
       );
       return false;
     }
-  }, [queryClient, sepayCreatedOrderId]);
+  }, [posOrderCode, queryClient, sepayCreatedOrderId]);
+
+  const handleCancelSepayPayment = useCallback(async () => {
+    if (
+      paymentMethod !== "SEPAY" ||
+      sepayConfirmed ||
+      sepayFinalizingRef.current ||
+      isSubmitting ||
+      isCancellingSepay
+    ) {
+      return;
+    }
+
+    setIsCancellingSepay(true);
+    try {
+      const cancelled = await cancelSepayReservation();
+      if (!cancelled) return;
+      setPaymentMethod("CASH");
+      toast.info("Đã hủy thanh toán SePay và giữ nguyên giỏ hàng.");
+    } finally {
+      setIsCancellingSepay(false);
+    }
+  }, [cancelSepayReservation, isCancellingSepay, isSubmitting, paymentMethod, sepayConfirmed]);
 
   const changePaymentMethod = useCallback(
     async (value: string) => {
       if (value !== "CASH" && value !== "SEPAY" && value !== "CARD") return;
-      if (paymentMethod === "SEPAY" && sepayCreatedOrderId !== null) {
-        if (!(await cancelSepayReservation())) return;
+      if (
+        isCancellingSepay ||
+        isCreatingSepayOrder ||
+        sepayConfirmed ||
+        sepayFinalizingRef.current
+      ) {
+        return;
+      }
+      if (
+        paymentMethod === "SEPAY" &&
+        (sepayCreatedOrderId !== null || sepayOrderPromiseRef.current)
+      ) {
+        setIsCancellingSepay(true);
+        try {
+          if (!(await cancelSepayReservation())) return;
+        } finally {
+          setIsCancellingSepay(false);
+        }
       }
       setPaymentMethod(value);
     },
-    [cancelSepayReservation, paymentMethod, sepayCreatedOrderId],
+    [
+      cancelSepayReservation,
+      isCancellingSepay,
+      isCreatingSepayOrder,
+      paymentMethod,
+      sepayConfirmed,
+      sepayCreatedOrderId,
+    ],
   );
 
   const startNewSale = useCallback(async () => {
-    if (sepayCreatedOrderId !== null && !(await cancelSepayReservation())) return;
+    if (isCancellingSepay || sepayFinalizingRef.current) return;
+    if (sepayCreatedOrderId !== null || sepayOrderPromiseRef.current) {
+      setIsCancellingSepay(true);
+      try {
+        if (!(await cancelSepayReservation())) return;
+      } finally {
+        setIsCancellingSepay(false);
+      }
+    }
     clearCart();
     toast.info("Đã làm mới giỏ hàng");
-  }, [cancelSepayReservation, clearCart, sepayCreatedOrderId]);
+  }, [cancelSepayReservation, clearCart, isCancellingSepay, sepayCreatedOrderId]);
 
   useEffect(() => {
     if (cart.length === 0) {
@@ -398,6 +482,11 @@ export function PosPage() {
         }
       } else if (e.key === "F9") {
         e.preventDefault();
+        if (printDialogOpenRef.current) {
+          pendingAutoPrintRef.current = false;
+          setPrintDialogOpen(false);
+          return;
+        }
         void startNewSale();
       }
     };
@@ -462,16 +551,16 @@ export function PosPage() {
     }
   };
 
-  // Tạo đơn hàng ngay khi chọn SEPAY (và đã có SĐT hợp lệ) để SePay webhook có thể tìm thấy
+  // Tạo đơn hàng ngay khi chọn SEPAY để SePay webhook có thể tìm thấy
   useEffect(() => {
     if (
       paymentMethod !== "SEPAY" ||
       !sepayConfig ||
-      !hasValidCustomerPhone ||
       total <= 0 ||
       cart.length === 0 ||
       sepayOrderCreated ||
-      isCreatingSepayOrder
+      isCreatingSepayOrder ||
+      isCancellingSepay
     ) {
       return;
     }
@@ -525,12 +614,12 @@ export function PosPage() {
     sepayOrderPromiseRef.current = promise;
   }, [
     paymentMethod,
-    hasValidCustomerPhone,
     total,
     cart.length,
     posOrderCode,
     sepayOrderCreated,
     isCreatingSepayOrder,
+    isCancellingSepay,
     sepayConfig,
     cart,
     customerName,
@@ -544,12 +633,12 @@ export function PosPage() {
     orderCode: posOrderCode,
     enabled:
       paymentMethod === "SEPAY" &&
-      hasValidCustomerPhone &&
       total > 0 &&
       cart.length > 0 &&
-      !sepayConfirmed,
+      !sepayConfirmed &&
+      !isCancellingSepay,
     onPaymentSuccess: async (event) => {
-      if (sepayConfirmed || sepayFinalizingRef.current) return;
+      if (sepayConfirmed || sepayFinalizingRef.current || isCancellingSepay) return;
       sepayFinalizingRef.current = true;
       try {
         let completedOrderId = sepayCreatedOrderId;
@@ -611,25 +700,131 @@ export function PosPage() {
     },
   });
 
+  const triggerPrintWhenReady = useCallback(async () => {
+    for (let i = 0; i < 12 && !printRef.current; i++) {
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+      });
+    }
+    if (!printDialogOpenRef.current || !printRef.current) return;
+
+    const existingIframe = document.getElementById("k80-print-iframe");
+    existingIframe?.remove();
+
+    const iframe = document.createElement("iframe");
+    iframe.id = "k80-print-iframe";
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.style.cssText =
+      "position:fixed;right:0;bottom:0;width:80mm;height:0;border:0;opacity:0;pointer-events:none;";
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    if (!doc || !win) {
+      iframe.remove();
+      toast.error("Trình duyệt không hỗ trợ mở khung in hóa đơn.");
+      return;
+    }
+
+    doc.open();
+    doc.write(
+      "<!doctype html><html><head><meta charset='utf-8'><title>Hóa đơn K80</title></head><body></body></html>",
+    );
+    doc.close();
+
+    const styleLoadPromises: Promise<void>[] = [];
+    document.head.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => {
+      const cloned = node.cloneNode(true) as HTMLElement;
+      if (cloned.tagName === "LINK") {
+        const href = (cloned as HTMLLinkElement).href;
+        if (href && href.startsWith(window.location.origin)) {
+          styleLoadPromises.push(
+            new Promise<void>((res) => {
+              cloned.addEventListener("load", () => res(), { once: true });
+              cloned.addEventListener("error", () => res(), { once: true });
+            }),
+          );
+        }
+      }
+      doc.head.appendChild(cloned);
+    });
+
+    const printOverride = doc.createElement("style");
+    printOverride.textContent = `
+      @page { size: 80mm auto; margin: 0; }
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 80mm !important;
+        background: #fff !important;
+        color: #000 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .k80-receipt {
+        width: 100% !important;
+        max-width: 80mm !important;
+        margin: 0 !important;
+        padding: 2mm 3mm !important;
+        box-shadow: none !important;
+      }
+    `;
+    doc.head.appendChild(printOverride);
+
+    const receiptClone = printRef.current.cloneNode(true) as HTMLElement;
+    doc.body.appendChild(receiptClone);
+
+    const imgs = Array.from(doc.body.querySelectorAll("img"));
+    const imgLoadPromises = imgs.map((img) =>
+      img.complete
+        ? Promise.resolve()
+        : new Promise<void>((res) => {
+            img.addEventListener("load", () => res(), { once: true });
+            img.addEventListener("error", () => res(), { once: true });
+          }),
+    );
+
+    await Promise.race([
+      Promise.all([...styleLoadPromises, ...imgLoadPromises]),
+      new Promise<void>((res) => setTimeout(res, 1000)),
+    ]);
+
+    if (!printDialogOpenRef.current) {
+      iframe.remove();
+      return;
+    }
+
+    const cleanupIframe = () => {
+      iframe.remove();
+    };
+    win.addEventListener("afterprint", cleanupIframe, { once: true });
+
+    try {
+      win.focus();
+      win.print();
+    } catch {
+      cleanupIframe();
+      toast.error("Không thể mở hộp thoại in của trình duyệt.");
+    }
+  }, []);
+
   // Đóng Popup thành công & hoàn tất in bill (dùng cho cả click tay và tự đóng sau 2s)
-  const handleDismissSuccessPopup = () => {
+  const handleDismissSuccessPopup = useCallback(() => {
     if (autoCloseTimerRef.current) {
       clearTimeout(autoCloseTimerRef.current);
       autoCloseTimerRef.current = null;
     }
     if (paymentSuccessPopup?.orderData) {
       const order = paymentSuccessPopup.orderData;
+      pendingAutoPrintRef.current = true;
       setPaymentSuccessPopup(null);
       setSuccessOrder(order);
       setPrintDialogOpen(true);
       clearCart();
-      setTimeout(() => {
-        window.print();
-      }, 300);
     } else {
       setPaymentSuccessPopup(null);
     }
-  };
+  }, [clearCart, paymentSuccessPopup]);
 
   // Xác nhận thanh toán SePay thủ công (tối ưu hóa luồng)
   const handleManualSepayConfirm = async () => {
@@ -638,6 +833,7 @@ export function PosPage() {
       total <= 0 ||
       sepayConfirmed ||
       isSubmitting ||
+      isCancellingSepay ||
       sepayFinalizingRef.current
     ) {
       return;
@@ -713,23 +909,29 @@ export function PosPage() {
         autoCloseTimerRef.current = null;
       }
     };
-  }, [paymentSuccessPopup]);
+  }, [handleDismissSuccessPopup, paymentSuccessPopup]);
+
+  useEffect(() => {
+    if (!printDialogOpen || !successOrder || !pendingAutoPrintRef.current) return;
+    pendingAutoPrintRef.current = false;
+    void triggerPrintWhenReady();
+  }, [printDialogOpen, successOrder, triggerPrintWhenReady]);
 
   // Checkout execution
   const handleCheckout = async () => {
-    if (isSubmitting || sepayFinalizingRef.current) return;
+    if (paymentSuccessPopup?.open) {
+      handleDismissSuccessPopup();
+      return;
+    }
+    if (isSubmitting || isCancellingSepay || sepayFinalizingRef.current) return;
+    if (paymentMethod === "SEPAY" && sepayConfirmed) return;
 
     if (cart.length === 0) {
       toast.error("Giỏ hàng đang trống!");
       return;
     }
 
-    if (!customerPhone.trim()) {
-      toast.error("Vui lòng nhập số điện thoại khách hàng");
-      return;
-    }
-
-    if (!hasValidCustomerPhone) {
+    if (customerPhone.trim() && !hasValidCustomerPhone) {
       toast.error("Số điện thoại không hợp lệ (tối thiểu 8 ký tự)");
       return;
     }
@@ -836,24 +1038,18 @@ export function PosPage() {
   handleCheckoutRef.current = handleCheckout;
 
   const handlePrint = () => {
-    window.print();
+    void triggerPrintWhenReady();
   };
 
-  // Tự động đóng bill & tạo đơn hàng mới ngay khi in bill xong (hoặc đóng cửa sổ in)
+  // Dọn iframe in khi đóng dialog hoặc unmount
   useEffect(() => {
-    const handleAfterPrint = () => {
-      setPrintDialogOpen(false);
-      setSuccessOrder(null);
-      clearCart();
-      setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 100);
-      toast.info("✨ Sẵn sàng cho đơn hàng mới! (F2)");
+    if (!printDialogOpen) {
+      document.getElementById("k80-print-iframe")?.remove();
+    }
+    return () => {
+      document.getElementById("k80-print-iframe")?.remove();
     };
-
-    window.addEventListener("afterprint", handleAfterPrint);
-    return () => window.removeEventListener("afterprint", handleAfterPrint);
-  }, [clearCart]);
+  }, [printDialogOpen]);
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
@@ -1189,6 +1385,7 @@ export function PosPage() {
                 variant="ghost"
                 size="sm"
                 className="h-7 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
+                disabled={isCancellingSepay || isSubmitting}
                 onClick={() => void startNewSale()}
               >
                 <Trash2 className="mr-1 h-3.5 w-3.5" /> Xóa tất cả
@@ -1217,9 +1414,8 @@ export function PosPage() {
                   }}
                   disabled={isSepayOrderLocked}
                   onFocus={() => customerPhone.trim().length >= 8 && setShowPhoneSuggestions(true)}
-                  placeholder="SĐT (bắt buộc)"
-                  className="h-8 text-xs bg-background border-red-200"
-                  required
+                  placeholder="Số điện thoại (tùy chọn)"
+                  className="h-8 text-xs bg-background"
                 />
                 {isLoadingCustomer && (
                   <Loader2 className="absolute right-2 top-1.5 h-4 w-4 animate-spin" />
@@ -1364,7 +1560,7 @@ export function PosPage() {
               <TabsList className="grid grid-cols-3 h-8 sm:h-8 w-full">
                 <TabsTrigger
                   value="CASH"
-                  disabled={isCreatingSepayOrder || sepayConfirmed}
+                  disabled={isCreatingSepayOrder || isCancellingSepay || sepayConfirmed}
                   className="text-[11px] sm:text-xs gap-1"
                 >
                   <Banknote className="h-3.5 w-3.5" /> Tiền mặt
@@ -1373,6 +1569,7 @@ export function PosPage() {
                   value="SEPAY"
                   disabled={
                     isCreatingSepayOrder ||
+                    isCancellingSepay ||
                     sepayConfirmed ||
                     sepayConfigQuery.isLoading ||
                     sepayConfigQuery.isError ||
@@ -1384,7 +1581,7 @@ export function PosPage() {
                 </TabsTrigger>
                 <TabsTrigger
                   value="CARD"
-                  disabled={isCreatingSepayOrder || sepayConfirmed}
+                  disabled={isCreatingSepayOrder || isCancellingSepay || sepayConfirmed}
                   className="text-[11px] sm:text-xs gap-1"
                 >
                   <CreditCard className="h-3.5 w-3.5" /> Thẻ POS
@@ -1460,15 +1657,6 @@ export function PosPage() {
                     Vui lòng thêm sách vào đơn hàng (F2) để tạo mã VietQR SePay.
                   </p>
                 </div>
-              ) : !hasValidCustomerPhone ? (
-                <div className="p-4 text-center text-xs text-muted-foreground border rounded-lg bg-background space-y-1">
-                  <QrCode className="h-7 w-7 mx-auto mb-1 opacity-40 text-amber-500" />
-                  <p className="font-semibold text-foreground">Cần nhập SĐT khách hàng</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Vui lòng nhập số điện thoại (tối thiểu 8 số) ở phía trên để tạo đơn & mã VietQR
-                    SePay.
-                  </p>
-                </div>
               ) : (
                 <div className="p-2.5 rounded-lg border bg-background space-y-2 text-center">
                   {/* Trạng thái tạo đơn */}
@@ -1533,27 +1721,49 @@ export function PosPage() {
                       )}
                     </div>
                   </div>
-                  <div className="flex gap-1.5 pt-1">
+                  <div className="flex flex-wrap gap-1.5 pt-1">
                     <Button
                       size="sm"
                       variant={sepayConfirmed ? "default" : "outline"}
-                      className="flex-1 h-7 text-xs active:scale-95"
-                      disabled={!sepayOrderCreated || sepayConfirmed || isSubmitting}
+                      className="flex-1 min-w-[130px] h-7 text-xs active:scale-95"
+                      disabled={
+                        !sepayOrderCreated || sepayConfirmed || isSubmitting || isCancellingSepay
+                      }
                       onClick={handleManualSepayConfirm}
                     >
                       <Check className="mr-1 h-3.5 w-3.5" />
                       {sepayConfirmed ? "Đã nhận tiền" : "Xác nhận thủ công"}
                     </Button>
-                    <Link to="/settings" target="_blank">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 w-7 p-0 text-muted-foreground"
-                        title="Đổi tài khoản ngân hàng"
-                      >
-                        <Settings className="h-3.5 w-3.5" />
-                      </Button>
-                    </Link>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="flex-1 min-w-[115px] h-7 text-xs text-destructive border-destructive/30 hover:bg-destructive/10 hover:text-destructive active:scale-95"
+                      disabled={sepayConfirmed || isSubmitting || isCancellingSepay}
+                      onClick={() => void handleCancelSepayPayment()}
+                    >
+                      {isCancellingSepay ? (
+                        <>
+                          <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> Đang hủy...
+                        </>
+                      ) : (
+                        <>
+                          <X className="mr-1 h-3.5 w-3.5" /> Hủy thanh toán
+                        </>
+                      )}
+                    </Button>
+                    {String(user?.role ?? "").toUpperCase() === "ADMIN" && (
+                      <Link to="/settings" target="_blank">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 w-7 p-0 text-muted-foreground"
+                          title="Đổi tài khoản ngân hàng"
+                        >
+                          <Settings className="h-3.5 w-3.5" />
+                        </Button>
+                      </Link>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1573,7 +1783,7 @@ export function PosPage() {
               }`}
               onClick={handleCheckout}
               disabled={
-                cart.length === 0 || isSubmitting || isCashInsufficient || !customerPhone.trim()
+                cart.length === 0 || isSubmitting || isCancellingSepay || isCashInsufficient
               }
             >
               <Printer className="h-4 w-4" />
@@ -1688,8 +1898,22 @@ export function PosPage() {
       )}
 
       {/* Post-Checkout K80 Receipt Dialog */}
-      <Dialog open={printDialogOpen} onOpenChange={setPrintDialogOpen}>
-        <DialogContent className="max-w-md p-4 max-h-[90vh] overflow-y-auto">
+      <Dialog
+        open={printDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            pendingAutoPrintRef.current = false;
+          }
+          setPrintDialogOpen(open);
+        }}
+      >
+        <DialogContent
+          className="max-w-md p-4 max-h-[90vh] overflow-y-auto"
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            searchInputRef.current?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold text-emerald-600">
               <UserCheck className="h-5 w-5" /> Thanh toán hoàn tất!
@@ -1698,10 +1922,7 @@ export function PosPage() {
 
           {successOrder && (
             <div className="space-y-4">
-              <div
-                id="k80-print-area"
-                className="max-h-[55vh] overflow-y-auto border rounded p-2 bg-white"
-              >
+              <div className="max-h-[55vh] overflow-y-auto border rounded p-2 bg-white">
                 <ReceiptK80
                   ref={printRef}
                   orderCode={successOrder.orderCode}
@@ -1728,8 +1949,8 @@ export function PosPage() {
                   variant="outline"
                   className="h-10"
                   onClick={() => {
+                    pendingAutoPrintRef.current = false;
                     setPrintDialogOpen(false);
-                    searchInputRef.current?.focus();
                   }}
                 >
                   <RotateCcw className="mr-2 h-4 w-4" /> Đơn tiếp theo (F9)

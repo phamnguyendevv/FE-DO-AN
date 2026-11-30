@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ActivityLogsRouteImport } from './routes/activity-logs'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
-import { Route as AssistantRouteImport } from './routes/assistant'
 import { Route as CategoriesRouteImport } from './routes/categories'
 import { Route as CustomersRouteImport } from './routes/customers'
 import { Route as DashboardRouteImport } from './routes/dashboard'
@@ -26,7 +25,6 @@ import { Route as UsersRouteImport } from './routes/users'
 import { Route as BooksIndexRouteImport } from './routes/books.index'
 import { Route as BooksBookIdRouteImport } from './routes/books.$bookId'
 import { Route as InventoryIndexRouteImport } from './routes/inventory.index'
-import { Route as InventoryAuditRouteImport } from './routes/inventory.audit'
 import { Route as InventoryExportRouteImport } from './routes/inventory.export'
 import { Route as InventoryImportRouteImport } from './routes/inventory.import'
 import { Route as OrdersIndexRouteImport } from './routes/orders.index'
@@ -48,11 +46,6 @@ const ActivityLogsRoute = ActivityLogsRouteImport.update({
 const AnalyticsRoute = AnalyticsRouteImport.update({
   id: '/analytics',
   path: '/analytics',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AssistantRoute = AssistantRouteImport.update({
-  id: '/assistant',
-  path: '/assistant',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CategoriesRoute = CategoriesRouteImport.update({
@@ -120,11 +113,6 @@ const InventoryIndexRoute = InventoryIndexRouteImport.update({
   path: '/inventory/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const InventoryAuditRoute = InventoryAuditRouteImport.update({
-  id: '/inventory/audit',
-  path: '/inventory/audit',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const InventoryExportRoute = InventoryExportRouteImport.update({
   id: '/inventory/export',
   path: '/inventory/export',
@@ -165,7 +153,6 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/activity-logs': typeof ActivityLogsRoute
   '/analytics': typeof AnalyticsRoute
-  '/assistant': typeof AssistantRoute
   '/categories': typeof CategoriesRoute
   '/customers': typeof CustomersRoute
   '/dashboard': typeof DashboardRoute
@@ -177,7 +164,6 @@ export interface FileRoutesByFullPath {
   '/suppliers': typeof SuppliersRoute
   '/users': typeof UsersRoute
   '/books/$bookId': typeof BooksBookIdRoute
-  '/inventory/audit': typeof InventoryAuditRoute
   '/inventory/export': typeof InventoryExportRoute
   '/inventory/import': typeof InventoryImportRoute
   '/orders/$orderId': typeof OrdersOrderIdRoute
@@ -192,7 +178,6 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/activity-logs': typeof ActivityLogsRoute
   '/analytics': typeof AnalyticsRoute
-  '/assistant': typeof AssistantRoute
   '/categories': typeof CategoriesRoute
   '/customers': typeof CustomersRoute
   '/dashboard': typeof DashboardRoute
@@ -204,7 +189,6 @@ export interface FileRoutesByTo {
   '/suppliers': typeof SuppliersRoute
   '/users': typeof UsersRoute
   '/books/$bookId': typeof BooksBookIdRoute
-  '/inventory/audit': typeof InventoryAuditRoute
   '/inventory/export': typeof InventoryExportRoute
   '/inventory/import': typeof InventoryImportRoute
   '/orders/$orderId': typeof OrdersOrderIdRoute
@@ -220,7 +204,6 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/activity-logs': typeof ActivityLogsRoute
   '/analytics': typeof AnalyticsRoute
-  '/assistant': typeof AssistantRoute
   '/categories': typeof CategoriesRoute
   '/customers': typeof CustomersRoute
   '/dashboard': typeof DashboardRoute
@@ -232,7 +215,6 @@ export interface FileRoutesById {
   '/suppliers': typeof SuppliersRoute
   '/users': typeof UsersRoute
   '/books/$bookId': typeof BooksBookIdRoute
-  '/inventory/audit': typeof InventoryAuditRoute
   '/inventory/export': typeof InventoryExportRoute
   '/inventory/import': typeof InventoryImportRoute
   '/orders/$orderId': typeof OrdersOrderIdRoute
@@ -249,7 +231,6 @@ export interface FileRouteTypes {
     | '/'
     | '/activity-logs'
     | '/analytics'
-    | '/assistant'
     | '/categories'
     | '/customers'
     | '/dashboard'
@@ -261,7 +242,6 @@ export interface FileRouteTypes {
     | '/suppliers'
     | '/users'
     | '/books/$bookId'
-    | '/inventory/audit'
     | '/inventory/export'
     | '/inventory/import'
     | '/orders/$orderId'
@@ -276,7 +256,6 @@ export interface FileRouteTypes {
     | '/'
     | '/activity-logs'
     | '/analytics'
-    | '/assistant'
     | '/categories'
     | '/customers'
     | '/dashboard'
@@ -288,7 +267,6 @@ export interface FileRouteTypes {
     | '/suppliers'
     | '/users'
     | '/books/$bookId'
-    | '/inventory/audit'
     | '/inventory/export'
     | '/inventory/import'
     | '/orders/$orderId'
@@ -303,7 +281,6 @@ export interface FileRouteTypes {
     | '/'
     | '/activity-logs'
     | '/analytics'
-    | '/assistant'
     | '/categories'
     | '/customers'
     | '/dashboard'
@@ -315,7 +292,6 @@ export interface FileRouteTypes {
     | '/suppliers'
     | '/users'
     | '/books/$bookId'
-    | '/inventory/audit'
     | '/inventory/export'
     | '/inventory/import'
     | '/orders/$orderId'
@@ -331,7 +307,6 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ActivityLogsRoute: typeof ActivityLogsRoute
   AnalyticsRoute: typeof AnalyticsRoute
-  AssistantRoute: typeof AssistantRoute
   CategoriesRoute: typeof CategoriesRoute
   CustomersRoute: typeof CustomersRoute
   DashboardRoute: typeof DashboardRoute
@@ -343,7 +318,6 @@ export interface RootRouteChildren {
   SuppliersRoute: typeof SuppliersRoute
   UsersRoute: typeof UsersRoute
   BooksBookIdRoute: typeof BooksBookIdRoute
-  InventoryAuditRoute: typeof InventoryAuditRoute
   InventoryExportRoute: typeof InventoryExportRoute
   InventoryImportRoute: typeof InventoryImportRoute
   OrdersOrderIdRoute: typeof OrdersOrderIdRoute
@@ -376,13 +350,6 @@ declare module '@tanstack/react-router' {
       path: '/analytics'
       fullPath: '/analytics'
       preLoaderRoute: typeof AnalyticsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/assistant': {
-      id: '/assistant'
-      path: '/assistant'
-      fullPath: '/assistant'
-      preLoaderRoute: typeof AssistantRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/categories': {
@@ -476,13 +443,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InventoryIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/inventory/audit': {
-      id: '/inventory/audit'
-      path: '/inventory/audit'
-      fullPath: '/inventory/audit'
-      preLoaderRoute: typeof InventoryAuditRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/inventory/export': {
       id: '/inventory/export'
       path: '/inventory/export'
@@ -539,7 +499,6 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ActivityLogsRoute: ActivityLogsRoute,
   AnalyticsRoute: AnalyticsRoute,
-  AssistantRoute: AssistantRoute,
   CategoriesRoute: CategoriesRoute,
   CustomersRoute: CustomersRoute,
   DashboardRoute: DashboardRoute,
@@ -551,7 +510,6 @@ const rootRouteChildren: RootRouteChildren = {
   SuppliersRoute: SuppliersRoute,
   UsersRoute: UsersRoute,
   BooksBookIdRoute: BooksBookIdRoute,
-  InventoryAuditRoute: InventoryAuditRoute,
   InventoryExportRoute: InventoryExportRoute,
   InventoryImportRoute: InventoryImportRoute,
   OrdersOrderIdRoute: OrdersOrderIdRoute,

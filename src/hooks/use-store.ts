@@ -8,7 +8,6 @@ import { useLiveBooks } from "@/hooks/use-live-books";
 import type {
   ExportReceiptApiItem,
   ImportReceiptApiItem,
-  StockAuditApiItem,
   StockMovementApiItem,
 } from "@/lib/inventory-api";
 import type {
@@ -19,7 +18,6 @@ import type {
   Order,
   Shipping,
   StockMovement,
-  Stocktake,
 } from "@/types";
 
 export function useBooks(): Book[] {
@@ -199,29 +197,6 @@ function mapStockMovement(item: StockMovementApiItem): StockMovement {
     ...(item.referenceCode ? { referenceCode: item.referenceCode } : {}),
     ...(item.note ? { note: item.note } : {}),
     ...(item.createdBy ? { createdBy: item.createdBy } : {}),
-    createdAt: item.createdAt,
-  };
-}
-
-export function mapStockAudit(item: StockAuditApiItem): Stocktake {
-  return {
-    id: String(item.id),
-    title: item.title,
-    auditDate: item.auditDate,
-    status: item.status,
-    items: item.items.map((line) => ({
-      ...line,
-      bookId: String(line.bookId),
-      systemStock: Number(line.systemStock),
-      actualStock: Number(line.actualStock),
-      diffQuantity: Number(line.diffQuantity),
-    })),
-    totalSystemStock: Number(item.totalSystemStock),
-    totalActualStock: Number(item.totalActualStock),
-    totalDiff: Number(item.totalDiff),
-    ...(item.note ? { note: item.note } : {}),
-    auditedBy: item.auditedBy,
-    ...(item.balancedAt ? { balancedAt: item.balancedAt } : {}),
     createdAt: item.createdAt,
   };
 }

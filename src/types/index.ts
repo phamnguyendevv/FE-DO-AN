@@ -162,30 +162,6 @@ export interface StockMovement {
   createdAt: string;
 }
 
-export interface StocktakeItem {
-  bookId: string;
-  title: string;
-  systemStock: number;
-  actualStock: number;
-  diffQuantity: number;
-  reason?: string | undefined;
-}
-
-export interface Stocktake {
-  id: string;
-  title: string;
-  auditDate: string;
-  status: "DRAFT" | "BALANCED";
-  items: StocktakeItem[];
-  totalSystemStock: number;
-  totalActualStock: number;
-  totalDiff: number;
-  note?: string | undefined;
-  auditedBy?: string | undefined;
-  balancedAt?: string | undefined;
-  createdAt?: string | undefined;
-}
-
 export interface Category {
   id: string;
   name: string;

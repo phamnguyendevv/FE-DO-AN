@@ -98,9 +98,11 @@ export function StockMovementChart({
         <YAxis {...axisProps} width={40} />
         <Tooltip
           {...tooltipStyle}
-          formatter={(v: number, name: string) => [
-            `${formatNumber(v)} cuốn`,
-            name === "nhap" ? "Nhập kho" : "Xuất kho",
+          formatter={(v: number, name: string, item?: { dataKey?: unknown }) => [
+            `${formatNumber(Math.abs(v))} cuốn`,
+            item?.dataKey === "nhap" || name === "Nhập kho" || name === "nhap"
+              ? "Nhập kho"
+              : "Xuất kho",
           ]}
         />
         <Legend wrapperStyle={{ fontSize: 12, color: "#cbd5e1" }} />

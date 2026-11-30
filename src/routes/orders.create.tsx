@@ -43,9 +43,8 @@ import { formatCurrency, formatNumber } from "@/utils/format";
 import { orderApi } from "@/lib/order-api";
 import { useLiveBooks } from "@/hooks/use-live-books";
 import { usePaginatedOrders } from "@/hooks/use-paginated-orders";
-import { ghnApi, type GhnDistrict, type GhnProvince, type GhnWard } from "@/lib/ghn-api";
-import { normalizeText, parseCustomerAndAddress } from "@/lib/vn-address-parser";
-import { parseProductList } from "@/lib/product-parser";
+import { ghnApi, type GhnWard } from "@/lib/ghn-api";
+import { normalizeText } from "@/lib/vn-address-parser";
 import { geminiParseCustomerAndAddress, geminiParseProducts } from "@/lib/gemini-order-parser";
 import {
   AddressBookDialog,
@@ -58,10 +57,13 @@ export const Route = createFileRoute("/orders/create")({
       { title: "Tạo đơn hàng — BookStock" },
       {
         name: "description",
-        content: "Tạo đơn hàng mới tích hợp vận chuyển Giao Hàng Nhanh (GHN).",
+        content: "Tạo đơn hàng mới tích hợp vận chuyển Shopee Xpress (SPX).",
       },
       { property: "og:title", content: "Tạo đơn hàng — BookStock" },
-      { property: "og:description", content: "Form tạo đơn hàng và đẩy vận đơn GHN tự động." },
+      {
+        property: "og:description",
+        content: "Form tạo đơn hàng và hỗ trợ vận chuyển Shopee Xpress (SPX).",
+      },
     ],
   }),
   component: CreateOrderPage,
@@ -92,25 +94,18 @@ function CreateOrderPage() {
   const [showNameSuggestions, setShowNameSuggestions] = useState(false);
   const [showPhoneSuggestions, setShowPhoneSuggestions] = useState(false);
 
-  // Khách hàng & Địa chỉ GHN
+  // Khách hàng & Địa chỉ
   const [customer, setCustomer] = useState({ name: "", phone: "", detailAddress: "", note: "" });
   const [provinceId, setProvinceId] = useState<number | undefined>(undefined);
   const [districtId, setDistrictId] = useState<number | undefined>(undefined);
   const [wardCode, setWardCode] = useState<string>("");
 
-  // Vận chuyển GHN
-  const [carrierType, setCarrierType] = useState<"GHN" | "STORE" | "OTHER">("GHN");
-  const [requiredNote, setRequiredNote] = useState<
-    "CHOXEMHANGKHONGTHU" | "KHONGCHOXEMHANG" | "CHOTHUHANG"
-  >("CHOXEMHANGKHONGTHU");
-  const [paymentTypeId, setPaymentTypeId] = useState<number>(2); // 1: Shop trả, 2: Khách trả
-  const [autoCreateGhnOrder, setAutoCreateGhnOrder] = useState(true);
+  // Vận chuyển SPX
+  const [carrierType, setCarrierType] = useState<"SPX" | "STORE" | "OTHER">("SPX");
+  const [spxShippingFee, setSpxShippingFee] = useState(20000);
 
   // Phí ship & Chiết khấu
   const [manualShippingFee, setManualShippingFee] = useState(30000);
-  const [ghnShippingFee, setGhnShippingFee] = useState<number | null>(null);
-  const [ghnLeadTime, setGhnLeadTime] = useState<string | null>(null);
-  const [isCalculatingFee, setIsCalculatingFee] = useState(false);
   const [discount, setDiscount] = useState(0);
 
   // Sản phẩm
@@ -120,15 +115,15 @@ function CreateOrderPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 1. Tải danh sách 63 Tỉnh/Thành từ GHN
+  // 1. Tải danh sách 63 Tỉnh/Thành
   const { data: provinces = [], isLoading: loadingProvinces } = useQuery({
-    queryKey: ["ghn-provinces"],
+    queryKey: ["vn-provinces"],
     queryFn: async () => {
       try {
         const res = await ghnApi.getProvinces();
         return Array.isArray(res) ? res : [];
       } catch (e) {
-        console.error("Lỗi tải tỉnh thành GHN:", e);
+        console.error("Lỗi tải tỉnh thành:", e);
         return [];
       }
     },
@@ -137,14 +132,14 @@ function CreateOrderPage() {
 
   // 2. Tải danh sách Quận/Huyện theo Tỉnh
   const { data: districts = [], isLoading: loadingDistricts } = useQuery({
-    queryKey: ["ghn-districts", provinceId],
+    queryKey: ["vn-districts", provinceId],
     queryFn: async () => {
       if (!provinceId) return [];
       try {
         const res = await ghnApi.getDistricts(provinceId);
         return Array.isArray(res) ? res : [];
       } catch (e) {
-        console.error("Lỗi tải quận huyện GHN:", e);
+        console.error("Lỗi tải quận huyện:", e);
         return [];
       }
     },
@@ -154,14 +149,14 @@ function CreateOrderPage() {
 
   // 3. Tải danh sách Phường/Xã theo Quận (chế độ 3 cấp)
   const { data: wards = [], isLoading: loadingWards } = useQuery({
-    queryKey: ["ghn-wards", districtId],
+    queryKey: ["vn-wards", districtId],
     queryFn: async () => {
       if (!districtId) return [];
       try {
         const res = await ghnApi.getWards(districtId);
         return Array.isArray(res) ? res : [];
       } catch (e) {
-        console.error("Lỗi tải phường xã GHN:", e);
+        console.error("Lỗi tải phường xã:", e);
         return [];
       }
     },
@@ -171,7 +166,7 @@ function CreateOrderPage() {
 
   // 4. Tải và tổng hợp toàn bộ Phường/Xã trong Tỉnh (chế độ 2 cấp)
   const { data: allProvinceWards = [], isLoading: loadingAllProvinceWards } = useQuery({
-    queryKey: ["ghn-all-wards-province", provinceId],
+    queryKey: ["vn-all-wards-province", provinceId],
     queryFn: async () => {
       if (!provinceId) return [];
       try {
@@ -193,7 +188,7 @@ function CreateOrderPage() {
         flattened.sort((a, b) => a.WardName.localeCompare(b.WardName, "vi"));
         return flattened;
       } catch (e) {
-        console.error("Lỗi tải tổng hợp phường xã tỉnh GHN:", e);
+        console.error("Lỗi tải tổng hợp phường xã tỉnh:", e);
         return [];
       }
     },
@@ -310,62 +305,11 @@ function CreateOrderPage() {
     [lines],
   );
 
-  // Tự động tính cước GHN khi đã chọn District + Ward + Sách
-  useEffect(() => {
-    if (carrierType !== "GHN" || !districtId || !wardCode || totalItems === 0) {
-      if (carrierType !== "GHN") setGhnShippingFee(null);
-      return;
-    }
-
-    let isMounted = true;
-    const calculate = async () => {
-      setIsCalculatingFee(true);
-      try {
-        const [feeRes, leadTimeRes] = await Promise.allSettled([
-          ghnApi.calculateFee({
-            toDistrictId: districtId,
-            toWardCode: wardCode,
-            weight: estimatedWeight,
-            insuranceValue: subtotal,
-          }),
-          ghnApi.calculateLeadTime({
-            toDistrictId: districtId,
-            toWardCode: wardCode,
-          }),
-        ]);
-
-        if (isMounted) {
-          if (feeRes.status === "fulfilled" && feeRes.value?.total) {
-            setGhnShippingFee(feeRes.value.total);
-          } else {
-            setGhnShippingFee(32000); // fallback
-          }
-
-          if (leadTimeRes.status === "fulfilled" && leadTimeRes.value?.leadtime) {
-            const date = new Date(leadTimeRes.value.leadtime * 1000);
-            setGhnLeadTime(date.toLocaleDateString("vi-VN"));
-          }
-        }
-      } catch (e) {
-        console.error("Lỗi tính phí ship GHN:", e);
-        if (isMounted) setGhnShippingFee(32000);
-      } finally {
-        if (isMounted) setIsCalculatingFee(false);
-      }
-    };
-
-    const timer = setTimeout(calculate, 300);
-    return () => {
-      isMounted = false;
-      clearTimeout(timer);
-    };
-  }, [carrierType, districtId, wardCode, estimatedWeight, subtotal, totalItems]);
-
   const shippingFee = useMemo(() => {
     if (carrierType === "STORE") return 0;
-    if (carrierType === "GHN") return ghnShippingFee ?? 32000;
-    return manualShippingFee;
-  }, [carrierType, ghnShippingFee, manualShippingFee]);
+    if (carrierType === "SPX") return Math.max(0, Number(spxShippingFee) || 0);
+    return Math.max(0, Number(manualShippingFee) || 0);
+  }, [carrierType, spxShippingFee, manualShippingFee]);
 
   const total = Math.max(0, subtotal - discount + shippingFee);
 
@@ -652,59 +596,12 @@ function CreateOrderPage() {
       return;
     }
 
-    if (carrierType === "GHN" && (!districtId || !wardCode)) {
-      setError("Vui lòng chọn đầy đủ Tỉnh/Thành, Quận/Huyện, Phường/Xã để giao hàng GHN.");
+    if (carrierType === "SPX" && provinces.length > 0 && (!districtId || !wardCode)) {
+      setError("Vui lòng chọn đầy đủ Tỉnh/Thành, Quận/Huyện, Phường/Xã để giao hàng SPX.");
       return;
     }
 
     setSubmitting(true);
-    let ghnTrackingCode: string | undefined = undefined;
-
-    // Đẩy đơn sang GHN Sandbox nếu chọn GHN
-    if (carrierType === "GHN" && autoCreateGhnOrder && districtId && wardCode) {
-      try {
-        const orderItems = lines
-          .filter((l) => l.bookId && l.quantity > 0)
-          .map((l) => {
-            const b = books.find((x) => String(x.id) === String(l.bookId));
-            return {
-              name: b?.title || "Sách",
-              code: String(l.bookId),
-              quantity: l.quantity,
-              price: l.price,
-              weight: 300,
-            };
-          });
-
-        const tempClientCode = `ORD-${Date.now().toString().slice(-6)}`;
-        const ghnRes = await ghnApi.createOrder({
-          clientOrderCode: tempClientCode,
-          toName: customer.name,
-          toPhone: customer.phone,
-          toAddress: customer.detailAddress || fullAddress,
-          toDistrictId: districtId,
-          toWardCode: wardCode,
-          codAmount: paymentTypeId === 2 ? total : 0, // Thu hộ COD nếu khách trả
-          note: customer.note,
-          requiredNote,
-          paymentTypeId,
-          weight: estimatedWeight,
-          items: orderItems,
-        });
-
-        if (ghnRes?.order_code) {
-          ghnTrackingCode = ghnRes.order_code;
-          toast.success(`Đã tạo vận đơn GHN: ${ghnRes.order_code}`, {
-            description: `Cước GHN: ${formatCurrency(ghnRes.total_fee || shippingFee)}`,
-          });
-        }
-      } catch (ghnErr: any) {
-        console.error("Lỗi đẩy đơn GHN:", ghnErr);
-        toast.warning("Không thể kết nối GHN Sandbox, đơn hàng vẫn được lưu vào hệ thống nội bộ.", {
-          description: ghnErr.message,
-        });
-      }
-    }
 
     try {
       const res = await orderApi.create({
@@ -715,14 +612,13 @@ function CreateOrderPage() {
         ...(districtId !== undefined ? { districtId } : {}),
         wardCode,
         shippingMethod:
-          carrierType === "GHN"
-            ? "Giao Hàng Nhanh (GHN)"
+          carrierType === "SPX"
+            ? "Shopee Xpress (SPX)"
             : carrierType === "STORE"
               ? "Tại cửa hàng"
               : "Vận chuyển khác",
         shippingFee,
         discount,
-        ...(ghnTrackingCode ? { trackingCode: ghnTrackingCode } : {}),
         ...(customer.note ? { note: customer.note } : {}),
         items: lines
           .filter((line) => line.bookId && line.quantity > 0)
@@ -765,7 +661,7 @@ function CreateOrderPage() {
 
         <PageHeader
           title="Tạo đơn hàng mới"
-          description="Tạo đơn bán sách và kết nối tự động với vận chuyển Giao Hàng Nhanh (GHN)."
+          description="Tạo đơn bán sách và tích hợp vận chuyển Shopee Xpress (SPX)."
         />
 
         <div className="grid gap-4 lg:grid-cols-3">
@@ -1021,7 +917,7 @@ function CreateOrderPage() {
                           onValueChange={async (v) => {
                             const id = Number(v);
                             setDistrictId(id);
-                            // Tự động gán mã phường mặc định của quận/huyện để tính cước GHN
+                            // Tự động gán mã phường mặc định của quận/huyện
                             try {
                               const ws = await ghnApi.getWards(id);
                               const firstWard = ws[0];
@@ -1170,7 +1066,7 @@ function CreateOrderPage() {
                       </div>
                       {districtId && wardCode && (
                         <span className="text-[11px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-medium px-2 py-0.5 rounded-full shrink-0 ml-2">
-                          ✓ Chuẩn GHN
+                          ✓ Đủ địa chỉ
                         </span>
                       )}
                     </div>
@@ -1269,14 +1165,14 @@ function CreateOrderPage() {
               </CardContent>
             </Card>
 
-            {/* 3. Vận chuyển & GHN Options */}
+            {/* 3. Vận chuyển & SPX Options */}
             <Card className="shadow-none">
               <CardHeader className="pb-2">
                 <CardTitle className="text-base flex items-center justify-between">
                   <span>3. Cấu hình vận chuyển</span>
-                  {carrierType === "GHN" && (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-normal text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-400 px-2.5 py-1 rounded-full border border-emerald-200 dark:border-emerald-800">
-                      <Truck className="h-3.5 w-3.5" /> GHN Sandbox Connected
+                  {carrierType === "SPX" && (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-normal text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-400 px-2.5 py-1 rounded-full border border-amber-200 dark:border-amber-800">
+                      <Truck className="h-3.5 w-3.5" /> Shopee Xpress (SPX)
                     </span>
                   )}
                 </CardTitle>
@@ -1285,18 +1181,19 @@ function CreateOrderPage() {
                 <div className="grid gap-3 sm:grid-cols-3">
                   <button
                     type="button"
-                    onClick={() => setCarrierType("GHN")}
+                    onClick={() => setCarrierType("SPX")}
                     className={`rounded-lg border p-3 text-left transition-all ${
-                      carrierType === "GHN"
-                        ? "border-primary bg-primary/5 ring-1 ring-primary"
+                      carrierType === "SPX"
+                        ? "border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 ring-1 ring-amber-500"
                         : "border-border hover:bg-muted/50"
                     }`}
                   >
                     <div className="font-semibold text-sm flex items-center gap-1.5">
-                      <Truck className="h-4 w-4 text-primary" /> Giao Hàng Nhanh
+                      <Truck className="h-4 w-4 text-amber-600 dark:text-amber-400" /> Shopee Xpress
+                      (SPX)
                     </div>
                     <p className="text-xs text-muted-foreground mt-1">
-                      Tự động tính cước & tạo mã vận đơn GHN
+                      Giao hàng qua SPX Express &amp; tra cứu hành trình
                     </p>
                   </button>
 
@@ -1329,9 +1226,9 @@ function CreateOrderPage() {
                   </button>
                 </div>
 
-                {carrierType === "GHN" ? (
-                  <div className="rounded-lg border bg-muted/30 p-3.5 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 text-sm">
+                {carrierType === "SPX" ? (
+                  <div className="rounded-lg border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/20 dark:bg-amber-950/10 p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/60 dark:border-amber-900/50 pb-3 text-sm">
                       <div className="flex items-center gap-2">
                         <span className="text-muted-foreground">Trọng lượng ước tính:</span>
                         <strong className="font-semibold">
@@ -1341,70 +1238,27 @@ function CreateOrderPage() {
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <span className="text-muted-foreground">Cước phí GHN:</span>
-                        {isCalculatingFee ? (
-                          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                            <Loader2 className="h-3 w-3 animate-spin" /> Đang tính cước...
-                          </span>
-                        ) : (
-                          <strong className="font-semibold text-primary text-base">
-                            {formatCurrency(shippingFee)}
-                          </strong>
-                        )}
+                        <span className="text-muted-foreground">Phí vận chuyển SPX:</span>
+                        <strong className="font-semibold text-amber-700 dark:text-amber-400 text-base">
+                          {formatCurrency(shippingFee)}
+                        </strong>
                       </div>
                     </div>
 
-                    {ghnLeadTime && (
-                      <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                        ⏱️ Dự kiến giao hàng: <strong>{ghnLeadTime}</strong>
-                      </p>
-                    )}
-
-                    <div className="grid gap-3 sm:grid-cols-2 pt-1">
-                      <div className="space-y-1.5">
-                        <Label className="text-xs">Lưu ý xem hàng của GHN</Label>
-                        <Select value={requiredNote} onValueChange={(v: any) => setRequiredNote(v)}>
-                          <SelectTrigger className="h-9">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="CHOXEMHANGKHONGTHU">
-                              Cho xem hàng, không cho thử (Khuyên dùng cho sách)
-                            </SelectItem>
-                            <SelectItem value="KHONGCHOXEMHANG">Không cho xem hàng</SelectItem>
-                            <SelectItem value="CHOTHUHANG">Cho thử hàng</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <Label className="text-xs">Người trả cước vận chuyển</Label>
-                        <Select
-                          value={String(paymentTypeId)}
-                          onValueChange={(v) => setPaymentTypeId(Number(v))}
-                        >
-                          <SelectTrigger className="h-9">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="2">Người nhận (Khách) trả cước</SelectItem>
-                            <SelectItem value="1">Người gửi (Shop) trả cước</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-
-                    <label className="flex items-center gap-2 pt-1 cursor-pointer select-none text-xs text-foreground">
-                      <input
-                        type="checkbox"
-                        checked={autoCreateGhnOrder}
-                        onChange={(e) => setAutoCreateGhnOrder(e.target.checked)}
-                        className="rounded border-input text-primary focus:ring-primary h-4 w-4"
+                    <div className="space-y-1.5 sm:w-1/2 pt-1">
+                      <Label htmlFor="spx-ship-fee" className="text-xs">
+                        Phí vận chuyển SPX (₫)
+                      </Label>
+                      <Input
+                        id="spx-ship-fee"
+                        type="number"
+                        min={0}
+                        value={spxShippingFee}
+                        onChange={(e) =>
+                          setSpxShippingFee(Math.max(0, Number(e.target.value) || 0))
+                        }
                       />
-                      <span className="font-medium">
-                        Tự động đẩy đơn sang GHN lấy Mã vận đơn (Tracking Code) ngay khi tạo
-                      </span>
-                    </label>
+                    </div>
                   </div>
                 ) : carrierType === "OTHER" ? (
                   <div className="space-y-1.5 sm:w-1/2">
@@ -1465,7 +1319,7 @@ function CreateOrderPage() {
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">
-                  Phí ship {carrierType === "GHN" ? "(GHN)" : ""}
+                  Phí ship {carrierType === "SPX" ? "(SPX)" : ""}
                 </span>
                 <span className="font-medium tabular-nums">{formatCurrency(shippingFee)}</span>
               </div>
@@ -1474,11 +1328,12 @@ function CreateOrderPage() {
                 <span className="font-bold text-primary tabular-nums">{formatCurrency(total)}</span>
               </div>
 
-              {carrierType === "GHN" && autoCreateGhnOrder && (
-                <div className="rounded-md bg-emerald-50 dark:bg-emerald-950/30 p-2.5 text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
+              {carrierType === "SPX" && (
+                <div className="rounded-md bg-amber-50 dark:bg-amber-950/30 p-2.5 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
                   <PackageCheck className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>
-                    Đơn sẽ được tự động đồng bộ sang GHN và xuất mã vận đơn để in tem dán gói hàng.
+                    Đơn hàng sẽ sử dụng đơn vị vận chuyển Shopee Xpress (SPX) và hỗ trợ tra cứu,
+                    đồng bộ hành trình trên hệ thống.
                   </span>
                 </div>
               )}
@@ -1488,7 +1343,7 @@ function CreateOrderPage() {
               <Button className="w-full" size="lg" onClick={submit} disabled={submitting}>
                 {submitting ? (
                   <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Đang tạo đơn & kết nối GHN...
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Đang tạo đơn hàng...
                   </>
                 ) : (
                   <>

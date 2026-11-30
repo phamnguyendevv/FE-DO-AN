@@ -39,31 +39,6 @@ export type StockMovementApiItem = {
   createdAt: string;
 };
 
-export type StockAuditItemApi = {
-  bookId: number;
-  title: string;
-  systemStock: number;
-  actualStock: number;
-  diffQuantity: number;
-  reason?: string;
-};
-
-export type StockAuditApiItem = {
-  id: number;
-  auditCode: string;
-  title: string;
-  auditDate: string;
-  status: "DRAFT" | "BALANCED";
-  items: StockAuditItemApi[];
-  totalSystemStock: number;
-  totalActualStock: number;
-  totalDiff: number;
-  note?: string;
-  auditedBy: string;
-  balancedAt?: string;
-  createdAt: string;
-};
-
 export type InventorySummaryApiResponse = {
   totalTitles: number;
   totalStock: number;
@@ -189,55 +164,5 @@ export const inventoryApi = {
       data: StockMovementApiItem[];
       pagination: { total: number; page: number; size: number };
     }>(`/admin/inventory/movements${qs ? `?${qs}` : ""}`);
-  },
-
-  async listAudits(params?: {
-    status?: string;
-    search?: string;
-    startDate?: string;
-    endDate?: string;
-    page?: number;
-    size?: number;
-  }) {
-    const search = new URLSearchParams();
-    if (params?.status) search.set("status", params.status);
-    if (params?.search) search.set("search", params.search);
-    if (params?.startDate) search.set("startDate", params.startDate);
-    if (params?.endDate) search.set("endDate", params.endDate);
-    if (params?.page) search.set("page", String(params.page));
-    if (params?.size) search.set("size", String(params.size));
-
-    const qs = search.toString();
-    return apiRequest<{
-      data: StockAuditApiItem[];
-      pagination: { total: number; page: number; size: number };
-    }>(`/admin/inventory/audit${qs ? `?${qs}` : ""}`);
-  },
-
-  async getAudit(id: number | string) {
-    return apiRequest<StockAuditApiItem>(`/admin/inventory/audit/${id}`);
-  },
-
-  async createAudit(payload: {
-    title: string;
-    note?: string;
-    items: Array<{
-      bookId: number;
-      title: string;
-      systemStock: number;
-      actualStock: number;
-      reason?: string;
-    }>;
-  }) {
-    return apiRequest<StockAuditApiItem>(`/admin/inventory/audit`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-  },
-
-  async balanceAudit(id: number | string) {
-    return apiRequest<StockAuditApiItem>(`/admin/inventory/audit/${id}/balance`, {
-      method: "POST",
-    });
   },
 };

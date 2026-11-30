@@ -387,7 +387,7 @@ export function exportMovementsToExcel(movements: StockMovement[], filename = "s
           ? "Bán hàng"
           : m.type === "RESTOCK"
             ? "Hoàn kho"
-            : "Kiểm kê/Cân bằng",
+            : "Điều chỉnh kho",
     m.quantity,
     m.beforeStock,
     m.afterStock,

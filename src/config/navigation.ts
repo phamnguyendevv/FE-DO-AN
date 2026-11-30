@@ -12,7 +12,6 @@ import {
   UserRoundSearch,
   History,
   Settings,
-  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import type { AppAction, AppSubject } from "@/lib/ability";
@@ -86,12 +85,6 @@ export const mainNav: NavItem[] = [
     label: "Thống kê",
     icon: BarChart3,
     ability: { action: "read", subject: "Revenue" },
-  },
-  {
-    href: "/assistant",
-    label: "Trợ lý AI",
-    icon: Sparkles,
-    ability: { action: "read", subject: "Book" },
   },
   {
     href: "/users",

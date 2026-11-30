@@ -120,6 +120,26 @@ export const growthHint = (current: number, previous: number) => {
   };
 };
 
+function accumulateMovementTotals(movements: StockMovement[]): { nhap: number; xuat: number } {
+  let nhap = 0;
+  let xuat = 0;
+  for (const movement of movements) {
+    const qty = Math.abs(Number(movement.quantity) || 0);
+    if (movement.type === "IMPORT" || movement.type === "RESTOCK") {
+      nhap += qty;
+    } else if (movement.type === "EXPORT" || movement.type === "SALE") {
+      xuat += qty;
+    } else if (movement.type === "ADJUST") {
+      if (movement.afterStock >= movement.beforeStock) {
+        nhap += qty;
+      } else {
+        xuat += qty;
+      }
+    }
+  }
+  return { nhap, xuat };
+}
+
 export function buildReport(
   orders: Order[],
   books: Book[],
@@ -226,16 +246,7 @@ export function buildReport(
         const time = new Date(movement.createdAt).getTime();
         return time >= from && time < to;
       });
-      nhap = slice
-        .filter((movement) => movement.type === "IMPORT" || movement.type === "RESTOCK")
-        .reduce((sum, movement) => sum + movement.quantity, 0);
-      xuat = slice
-        .filter((movement) => movement.type === "EXPORT" || movement.type === "SALE")
-        .reduce((sum, movement) => sum + movement.quantity, 0);
-      for (const movement of slice.filter((item) => item.type === "ADJUST")) {
-        if (movement.afterStock >= movement.beforeStock) nhap += movement.quantity;
-        else xuat += movement.quantity;
-      }
+      ({ nhap, xuat } = accumulateMovementTotals(slice));
     } else {
       const matchingImports = imports.filter((imp) => {
         const t = new Date(imp.date).getTime();
@@ -319,28 +330,11 @@ export function buildStockMovementSeries(
       const movedAt = new Date(movement.createdAt);
       return movedAt.getFullYear() === date.getFullYear() && movedAt.getMonth() === date.getMonth();
     });
-    const nhap = monthMovements
-      .filter((movement) => movement.type === "IMPORT" || movement.type === "RESTOCK")
-      .reduce((sum, movement) => sum + movement.quantity, 0);
-    const xuat = monthMovements
-      .filter((movement) => movement.type === "EXPORT" || movement.type === "SALE")
-      .reduce((sum, movement) => sum + movement.quantity, 0);
+    const { nhap, xuat } = accumulateMovementTotals(monthMovements);
     return {
       month: `T${String(date.getMonth() + 1).padStart(2, "0")}`,
-      nhap:
-        nhap +
-        monthMovements
-          .filter(
-            (movement) => movement.type === "ADJUST" && movement.afterStock >= movement.beforeStock,
-          )
-          .reduce((sum, movement) => sum + movement.quantity, 0),
-      xuat:
-        xuat +
-        monthMovements
-          .filter(
-            (movement) => movement.type === "ADJUST" && movement.afterStock < movement.beforeStock,
-          )
-          .reduce((sum, movement) => sum + movement.quantity, 0),
+      nhap,
+      xuat,
     };
   });
 }

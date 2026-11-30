@@ -192,25 +192,21 @@
     margin: 0;
   }
 
-  body * {
-    visibility: hidden;
-  }
-
-  #k80-print-area,
-  #k80-print-area * {
-    visibility: visible;
-  }
-
-  #k80-print-area {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 80mm !important;
-    max-width: 80mm !important;
+  html,
+  body {
     margin: 0 !important;
-    padding: 2mm !important;
+    padding: 0 !important;
     background: white !important;
     color: black !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .k80-receipt {
+    width: 100% !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 2mm 3mm !important;
     box-shadow: none !important;
   }
 }

@@ -45,7 +45,7 @@ export const ReceiptK80 = forwardRef<HTMLDivElement, ReceiptK80Props>(
     return (
       <div
         ref={ref}
-        className="k80-receipt mx-auto bg-white text-black font-mono text-[12px] leading-tight p-4 w-[80mm] max-w-full shadow-sm print:shadow-none print:w-[80mm] print:p-1"
+        className="k80-receipt mx-auto bg-white text-black font-mono text-[12px] leading-tight p-4 w-full max-w-[80mm] shadow-sm print:shadow-none print:max-w-[80mm] print:p-2"
         style={{ color: "#000" }}
       >
         {/* Header Nhà Sách */}
@@ -88,19 +88,21 @@ export const ReceiptK80 = forwardRef<HTMLDivElement, ReceiptK80Props>(
         <table className="w-full text-left text-[11px] mb-2">
           <thead>
             <tr className="border-b border-black">
-              <th className="pb-1 font-bold">Mặt hàng</th>
-              <th className="pb-1 text-center font-bold w-8">SL</th>
-              <th className="pb-1 text-right font-bold w-16">Đ.Giá</th>
-              <th className="pb-1 text-right font-bold w-20">T.Tiền</th>
+              <th className="pb-1 pr-1 font-bold">Mặt hàng</th>
+              <th className="pb-1 px-1 text-center font-bold whitespace-nowrap">SL</th>
+              <th className="pb-1 px-1 text-right font-bold whitespace-nowrap">Đ.Giá</th>
+              <th className="pb-1 pl-1 text-right font-bold whitespace-nowrap">T.Tiền</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-dashed divide-gray-300">
             {items.map((item, idx) => (
-              <tr key={idx} className="py-1">
-                <td className="py-1.5 pr-1 font-medium leading-snug">{item.title}</td>
-                <td className="py-1.5 text-center">{item.quantity}</td>
-                <td className="py-1.5 text-right tabular-nums">{formatCurrency(item.price)}</td>
-                <td className="py-1.5 text-right font-semibold tabular-nums">
+              <tr key={idx} className="py-1 align-top">
+                <td className="py-1.5 pr-1 font-medium leading-snug break-words">{item.title}</td>
+                <td className="py-1.5 px-1 text-center whitespace-nowrap">{item.quantity}</td>
+                <td className="py-1.5 px-1 text-right tabular-nums whitespace-nowrap">
+                  {formatCurrency(item.price)}
+                </td>
+                <td className="py-1.5 pl-1 text-right font-semibold tabular-nums whitespace-nowrap">
                   {formatCurrency(item.quantity * item.price)}
                 </td>
               </tr>

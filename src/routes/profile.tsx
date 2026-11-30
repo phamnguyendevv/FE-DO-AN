@@ -70,13 +70,12 @@ export const roleDescriptions: Record<
     permissions: [
       "Quản lý sách & Danh mục",
       "Bán lẻ tại quầy (POS)",
-      "Quản lý tồn kho & Kiểm kê",
+      "Quản lý tồn kho & Sổ kho",
       "Nhập kho & Xuất kho",
       "Quản lý đơn hàng & Vận chuyển",
       "Xem báo cáo thống kê doanh thu",
       "Quản lý người dùng & Phân quyền",
       "Cấu hình thanh toán SePay & Hệ thống",
-      "Sử dụng Trợ lý AI",
     ],
   },
   STAFF: {
@@ -88,7 +87,6 @@ export const roleDescriptions: Record<
       "Kiểm tra tồn kho",
       "Tạo phiếu nhập / xuất kho",
       "Xử lý đơn hàng & Vận chuyển",
-      "Sử dụng Trợ lý AI",
     ],
   },
 };
