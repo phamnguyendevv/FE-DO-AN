@@ -301,7 +301,7 @@ function OrderDetailPage() {
                       {spxLoading ? "Đang tải..." : spxData?.statusText || "Đang xử lý"}
                     </span>
                   </div>
-                  {spxData?.checkpoints && spxData.checkpoints.length > 0 && (
+                  {spxData?.checkpoints?.[0] && (
                     <div className="pt-2 border-t border-amber-200/60 dark:border-amber-900/40 space-y-1">
                       <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                         Mốc mới nhất:

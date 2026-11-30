@@ -23,8 +23,8 @@ import { orderStatusLabel, orderStatusTone } from "@/utils/status";
 import type { OrderStatus } from "@/types";
 
 interface SpxCombinedLookupProps {
-  externalQuery?: string;
-  externalTriggerKey?: number;
+  externalQuery?: string | undefined;
+  externalTriggerKey?: number | undefined;
   onSynced?: () => void;
 }
 

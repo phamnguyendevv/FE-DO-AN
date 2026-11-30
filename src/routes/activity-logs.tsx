@@ -26,7 +26,7 @@ function ActivityLogsPage() {
       activityLogApi.list({
         page,
         size: pageSize,
-        search: debouncedSearch || undefined,
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
       }),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
@@ -115,7 +115,7 @@ function ActivityLogsPage() {
         <PageHeader
           title="Lịch sử hoạt động"
           description="Theo dõi nhật ký thao tác và thay đổi dữ liệu trên toàn bộ hệ thống"
-          action={
+          actions={
             <Button
               variant="outline"
               size="sm"

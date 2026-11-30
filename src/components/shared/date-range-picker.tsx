@@ -8,9 +8,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Separator } from "@/components/ui/separator";
 import {
   DATE_PRESETS,
+  type DatePreset,
+  endOf,
   formatDateRange,
   getActivePreset,
+  isSameDay,
   normalizeDateRange,
+  startOf,
 } from "@/lib/date-range-utils";
 import { cn } from "@/lib/utils";
 
