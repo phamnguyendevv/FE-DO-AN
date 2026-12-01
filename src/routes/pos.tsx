@@ -461,7 +461,7 @@ export function PosPage() {
   }, [cart.length, checkoutDeadline, clearCart, queryClient, sepayCreatedOrderId]);
 
   // Hotkeys: F2 (search), F4 (checkout), F9 (new sale)
-  const handleCheckoutRef = useRef<() => Promise<void> | void>(() => {});
+  const handleCheckoutRef = useRef<() => Promise<void> | void>(() => { });
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "F2") {
@@ -779,9 +779,9 @@ export function PosPage() {
       img.complete
         ? Promise.resolve()
         : new Promise<void>((res) => {
-            img.addEventListener("load", () => res(), { once: true });
-            img.addEventListener("error", () => res(), { once: true });
-          }),
+          img.addEventListener("load", () => res(), { once: true });
+          img.addEventListener("error", () => res(), { once: true });
+        }),
     );
 
     await Promise.race([
@@ -1108,9 +1108,8 @@ export function PosPage() {
       <div className="flex flex-1 overflow-hidden relative pb-14 md:pb-0">
         {/* Left Column: Product Selection (Visible on desktop OR when mobileTab === 'products') */}
         <div
-          className={`flex flex-1 flex-col border-r bg-muted/20 overflow-hidden ${
-            mobileTab === "products" ? "flex w-full" : "hidden md:flex"
-          }`}
+          className={`flex flex-1 flex-col border-r bg-muted/20 overflow-hidden ${mobileTab === "products" ? "flex w-full" : "hidden md:flex"
+            }`}
         >
           {/* Search & Category Filter */}
           <div className="p-2.5 sm:p-3 border-b bg-card space-y-2">
@@ -1222,11 +1221,10 @@ export function PosPage() {
                     <div
                       key={b.id}
                       onClick={() => !isOutOfStock && !isSepayOrderLocked && addToCart(b)}
-                      className={`relative flex flex-col justify-between rounded-xl border p-2.5 sm:p-3 transition-all cursor-pointer select-none bg-card hover:border-primary hover:shadow-xs active:scale-[0.97] touch-manipulation ${
-                        isOutOfStock || isSepayOrderLocked
-                          ? "opacity-45 cursor-not-allowed bg-muted"
-                          : ""
-                      }`}
+                      className={`relative flex flex-col justify-between rounded-xl border p-2.5 sm:p-3 transition-all cursor-pointer select-none bg-card hover:border-primary hover:shadow-xs active:scale-[0.97] touch-manipulation ${isOutOfStock || isSepayOrderLocked
+                        ? "opacity-45 cursor-not-allowed bg-muted"
+                        : ""
+                        }`}
                     >
                       {inCartItem && (
                         <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-[20px] px-1 items-center justify-center rounded-full bg-primary text-primary-foreground font-bold text-[10px] shadow">
@@ -1247,13 +1245,12 @@ export function PosPage() {
                             {b.category}
                           </Badge>
                           <span
-                            className={`font-semibold text-[10px] sm:text-[11px] shrink-0 ${
-                              isOutOfStock
-                                ? "text-destructive"
-                                : isLowStock
-                                  ? "text-amber-500"
-                                  : "text-emerald-600 dark:text-emerald-400"
-                            }`}
+                            className={`font-semibold text-[10px] sm:text-[11px] shrink-0 ${isOutOfStock
+                              ? "text-destructive"
+                              : isLowStock
+                                ? "text-amber-500"
+                                : "text-emerald-600 dark:text-emerald-400"
+                              }`}
                           >
                             {isOutOfStock ? "Hết" : `Tồn: ${b.stock}`}
                           </span>
@@ -1360,9 +1357,8 @@ export function PosPage() {
 
         {/* Right Column: Cart & Payment (Visible on desktop OR when mobileTab === 'cart') */}
         <div
-          className={`flex flex-col bg-card border-l overflow-hidden ${
-            mobileTab === "cart" ? "flex flex-1 w-full" : "hidden md:flex md:w-80 lg:w-96 shrink-0"
-          }`}
+          className={`flex flex-col bg-card border-l overflow-hidden ${mobileTab === "cart" ? "flex flex-1 w-full" : "hidden md:flex md:w-80 lg:w-96 shrink-0"
+            }`}
         >
           {/* Cart Header */}
           <div className="p-2.5 sm:p-3 border-b flex items-center justify-between bg-muted/30">
@@ -1515,11 +1511,10 @@ export function PosPage() {
               <div
                 role="status"
                 aria-live="polite"
-                className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 text-xs ${
-                  checkoutSecondsRemaining <= 60
-                    ? "border-destructive/30 bg-destructive/10 text-destructive"
-                    : "border-border bg-background text-muted-foreground"
-                }`}
+                className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 text-xs ${checkoutSecondsRemaining <= 60
+                  ? "border-destructive/30 bg-destructive/10 text-destructive"
+                  : "border-border bg-background text-muted-foreground"
+                  }`}
               >
                 <span>Thời gian thanh toán còn lại</span>
                 <span className="font-mono font-bold tabular-nums">
@@ -1631,11 +1626,10 @@ export function PosPage() {
                   </div>
                 ) : (
                   <div
-                    className={`flex justify-between items-center text-xs p-1.5 rounded ${
-                      isCashInsufficient
-                        ? "bg-destructive/10 text-destructive font-semibold"
-                        : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
-                    }`}
+                    className={`flex justify-between items-center text-xs p-1.5 rounded ${isCashInsufficient
+                      ? "bg-destructive/10 text-destructive font-semibold"
+                      : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                      }`}
                   >
                     <span>{isCashInsufficient ? "Khách đưa thiếu:" : "Tiền thối lại:"}</span>
                     <span className="font-bold tabular-nums">
@@ -1778,9 +1772,8 @@ export function PosPage() {
 
             {/* Pay Button */}
             <Button
-              className={`w-full h-11 text-sm font-bold shadow-md gap-2 rounded-xl active:scale-[0.99] ${
-                isCashInsufficient ? "opacity-60 cursor-not-allowed" : ""
-              }`}
+              className={`w-full h-11 text-sm font-bold shadow-md gap-2 rounded-xl active:scale-[0.99] ${isCashInsufficient ? "opacity-60 cursor-not-allowed" : ""
+                }`}
               onClick={handleCheckout}
               disabled={
                 cart.length === 0 || isSubmitting || isCancellingSepay || isCashInsufficient
@@ -1804,11 +1797,10 @@ export function PosPage() {
         <button
           type="button"
           onClick={() => setMobileTab("products")}
-          className={`flex flex-col items-center justify-center h-full rounded-lg text-xs transition-all ${
-            mobileTab === "products"
-              ? "text-primary font-bold bg-primary/10"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
+          className={`flex flex-col items-center justify-center h-full rounded-lg text-xs transition-all ${mobileTab === "products"
+            ? "text-primary font-bold bg-primary/10"
+            : "text-muted-foreground hover:text-foreground"
+            }`}
         >
           <BookOpen className="h-4 w-4 mb-0.5" />
           <span>Chọn sách</span>
@@ -1817,11 +1809,10 @@ export function PosPage() {
         <button
           type="button"
           onClick={() => setMobileTab("cart")}
-          className={`relative flex flex-col items-center justify-center h-full rounded-lg text-xs transition-all ${
-            mobileTab === "cart"
-              ? "text-primary font-bold bg-primary/10"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
+          className={`relative flex flex-col items-center justify-center h-full rounded-lg text-xs transition-all ${mobileTab === "cart"
+            ? "text-primary font-bold bg-primary/10"
+            : "text-muted-foreground hover:text-foreground"
+            }`}
         >
           <div className="relative">
             <ShoppingCart className="h-4 w-4 mb-0.5" />

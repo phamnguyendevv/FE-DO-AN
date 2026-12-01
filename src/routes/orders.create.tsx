@@ -1182,11 +1182,10 @@ function CreateOrderPage() {
                   <button
                     type="button"
                     onClick={() => setCarrierType("SPX")}
-                    className={`rounded-lg border p-3 text-left transition-all ${
-                      carrierType === "SPX"
-                        ? "border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 ring-1 ring-amber-500"
-                        : "border-border hover:bg-muted/50"
-                    }`}
+                    className={`rounded-lg border p-3 text-left transition-all ${carrierType === "SPX"
+                      ? "border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 ring-1 ring-amber-500"
+                      : "border-border hover:bg-muted/50"
+                      }`}
                   >
                     <div className="font-semibold text-sm flex items-center gap-1.5">
                       <Truck className="h-4 w-4 text-amber-600 dark:text-amber-400" /> Shopee Xpress
@@ -1200,11 +1199,10 @@ function CreateOrderPage() {
                   <button
                     type="button"
                     onClick={() => setCarrierType("STORE")}
-                    className={`rounded-lg border p-3 text-left transition-all ${
-                      carrierType === "STORE"
-                        ? "border-primary bg-primary/5 ring-1 ring-primary"
-                        : "border-border hover:bg-muted/50"
-                    }`}
+                    className={`rounded-lg border p-3 text-left transition-all ${carrierType === "STORE"
+                      ? "border-primary bg-primary/5 ring-1 ring-primary"
+                      : "border-border hover:bg-muted/50"
+                      }`}
                   >
                     <div className="font-semibold text-sm">Nhận tại cửa hàng</div>
                     <p className="text-xs text-muted-foreground mt-1">
@@ -1215,11 +1213,10 @@ function CreateOrderPage() {
                   <button
                     type="button"
                     onClick={() => setCarrierType("OTHER")}
-                    className={`rounded-lg border p-3 text-left transition-all ${
-                      carrierType === "OTHER"
-                        ? "border-primary bg-primary/5 ring-1 ring-primary"
-                        : "border-border hover:bg-muted/50"
-                    }`}
+                    className={`rounded-lg border p-3 text-left transition-all ${carrierType === "OTHER"
+                      ? "border-primary bg-primary/5 ring-1 ring-primary"
+                      : "border-border hover:bg-muted/50"
+                      }`}
                   >
                     <div className="font-semibold text-sm">Đơn vị khác</div>
                     <p className="text-xs text-muted-foreground mt-1">Tự nhập phí vận chuyển</p>

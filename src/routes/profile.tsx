@@ -623,11 +623,10 @@ function ProfilePage() {
 
                     {confirmPassword && newPassword && (
                       <p
-                        className={`text-[11px] font-medium flex items-center gap-1 ${
-                          confirmPassword === newPassword
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-destructive"
-                        }`}
+                        className={`text-[11px] font-medium flex items-center gap-1 ${confirmPassword === newPassword
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-destructive"
+                          }`}
                       >
                         {confirmPassword === newPassword ? (
                           <>
