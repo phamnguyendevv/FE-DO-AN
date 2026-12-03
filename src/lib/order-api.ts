@@ -20,6 +20,8 @@ export type OrderApiItem = {
   payment: "PAID" | "UNPAID" | "REFUNDED";
   shippingMethod: string;
   trackingCode?: string;
+  warehouseId?: number;
+  warehouseName?: string;
   status:
     | "PENDING"
     | "CONFIRMED"
@@ -59,6 +61,8 @@ export function mapOrderApiItem(item: OrderApiItem): import("@/types").Order {
     payment: item.payment,
     shippingMethod: item.shippingMethod,
     trackingCode: item.trackingCode,
+    warehouseId: item.warehouseId === undefined ? undefined : String(item.warehouseId),
+    warehouseName: item.warehouseName,
     status: item.status,
     note: item.note,
     createdAt: item.createdAt,
@@ -118,6 +122,7 @@ export const orderApi = {
     discount?: number;
     shippingMethod?: string;
     trackingCode?: string;
+    warehouseId?: number;
     note?: string;
     status?: string;
     payment?: string;

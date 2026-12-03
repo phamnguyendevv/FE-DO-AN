@@ -4,6 +4,7 @@ import {
   BookOpen,
   FolderTree,
   Building2,
+  Building,
   Warehouse,
   ShoppingCart,
   Truck,
@@ -67,6 +68,12 @@ export const mainNav: NavItem[] = [
     label: "Kho hàng",
     icon: Warehouse,
     ability: { action: "read", subject: "StockMovement" },
+  },
+  {
+    href: "/warehouses",
+    label: "Quản lý kho",
+    icon: Building,
+    ability: { action: "read", subject: "Warehouse" },
   },
   {
     href: "/orders",

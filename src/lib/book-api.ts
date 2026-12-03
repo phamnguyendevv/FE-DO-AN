@@ -1,3 +1,11 @@
+export type WarehouseStockApiItem = {
+  warehouseId: number | string;
+  warehouseCode: string;
+  warehouseName: string;
+  isDefault: boolean;
+  stock: number;
+};
+
 export type BookApiItem = {
   id: number;
   title: string;
@@ -9,6 +17,8 @@ export type BookApiItem = {
   sellingPrice: number;
   stock: number;
   minStock: number;
+  warehouseId?: number;
+  warehouseStocks?: WarehouseStockApiItem[];
   description?: string;
   status?: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK" | "DISCONTINUED";
   createdAt?: string | Date;
@@ -28,6 +38,13 @@ export function mapBookApiItem(item: BookApiItem): import("@/types").Book {
     minStock,
     status:
       item.status ?? (stock <= 0 ? "OUT_OF_STOCK" : stock <= minStock ? "LOW_STOCK" : "IN_STOCK"),
+    warehouseStocks: item.warehouseStocks?.map((ws) => ({
+      warehouseId: String(ws.warehouseId),
+      warehouseCode: ws.warehouseCode,
+      warehouseName: ws.warehouseName,
+      isDefault: Boolean(ws.isDefault),
+      stock: Number(ws.stock),
+    })),
     createdAt: item.createdAt ? new Date(item.createdAt).toISOString() : "",
   };
 }

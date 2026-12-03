@@ -1,6 +1,26 @@
 export const BOOK_STATUSES = ["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK", "DISCONTINUED"] as const;
 export type BookStatus = (typeof BOOK_STATUSES)[number];
 
+export interface WarehouseStockSummary {
+  warehouseId: string;
+  warehouseCode: string;
+  warehouseName: string;
+  isDefault: boolean;
+  stock: number;
+}
+
+export interface Warehouse {
+  id: string;
+  code: string;
+  name: string;
+  address?: string | undefined;
+  isDefault: boolean;
+  isActive: boolean;
+  totalTitles?: number | undefined;
+  totalStock?: number | undefined;
+  inventoryValue?: number | undefined;
+}
+
 export interface Book {
   id: string;
   title: string;
@@ -18,6 +38,7 @@ export interface Book {
   stock: number;
   minStock: number;
   status: BookStatus;
+  warehouseStocks?: WarehouseStockSummary[] | undefined;
   createdAt: string;
 }
 
@@ -80,6 +101,8 @@ export interface Order {
   payment: PaymentStatus;
   shippingMethod: string;
   trackingCode?: string | undefined;
+  warehouseId?: string | undefined;
+  warehouseName?: string | undefined;
   status: OrderStatus;
   note?: string | undefined;
   createdAt: string;
@@ -87,23 +110,68 @@ export interface Order {
 
 export interface ImportReceipt {
   id: string;
+  warehouseId?: string | undefined;
+  warehouseName?: string | undefined;
   supplier: string;
   supplierId?: string | undefined;
   date: string;
   totalItems: number;
   totalValue: number;
   items?: ReceiptItem[] | undefined;
+  createdBy?: string | undefined;
   note?: string | undefined;
 }
 
 export interface ExportReceipt {
   id: string;
+  warehouseId?: string | undefined;
+  warehouseName?: string | undefined;
   orderId: string;
   date: string;
   totalItems: number;
   items?: ReceiptItem[] | undefined;
   reason: string;
+  createdBy?: string | undefined;
   note?: string | undefined;
+}
+
+export interface WarehouseTransfer {
+  id: string;
+  numericId: number;
+  fromWarehouseId: string;
+  fromWarehouseName: string;
+  toWarehouseId: string;
+  toWarehouseName: string;
+  date: string;
+  totalItems: number;
+  items: Array<{ bookId: string; title: string; quantity: number }>;
+  createdBy?: string | undefined;
+  note?: string | undefined;
+}
+
+export interface StockAudit {
+  id: number;
+  auditCode: string;
+  warehouseId?: string | undefined;
+  warehouseName?: string | undefined;
+  title: string;
+  auditDate: string;
+  status: "DRAFT" | "BALANCED";
+  items: Array<{
+    bookId: number;
+    title: string;
+    systemStock: number;
+    actualStock: number;
+    diffQuantity: number;
+    reason?: string | undefined;
+  }>;
+  totalSystemStock: number;
+  totalActualStock: number;
+  totalDiff: number;
+  note?: string | undefined;
+  auditedBy: string;
+  balancedAt?: string | undefined;
+  createdAt: string;
 }
 
 export interface ReceiptItem {
@@ -150,9 +218,11 @@ export interface Shipping {
 
 export interface StockMovement {
   id: string;
+  warehouseId?: string | undefined;
+  warehouseName?: string | undefined;
   bookId: string;
   bookTitle: string;
-  type: "IMPORT" | "EXPORT" | "SALE" | "RESTOCK" | "ADJUST";
+  type: "IMPORT" | "EXPORT" | "SALE" | "RESTOCK" | "ADJUST" | "TRANSFER_OUT" | "TRANSFER_IN";
   quantity: number;
   beforeStock: number;
   afterStock: number;

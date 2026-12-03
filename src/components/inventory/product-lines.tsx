@@ -19,14 +19,24 @@ export interface ProductLine {
   price: number;
 }
 
+export function getBookWarehouseStock(book: Book, warehouseId?: string): number {
+  if (warehouseId && book.warehouseStocks && book.warehouseStocks.length > 0) {
+    const match = book.warehouseStocks.find((ws) => String(ws.warehouseId) === String(warehouseId));
+    return match ? match.stock : 0;
+  }
+  return book.stock;
+}
+
 interface ProductLinesProps {
   lines: ProductLine[];
   onChange: (lines: ProductLine[]) => void;
   /** Show a price column (import/order) or not (export) */
   withPrice?: boolean;
   priceLabel?: string;
-  /** Warn when the quantity exceeds current stock (export / order) */
+  /** Warn when the quantity exceeds current stock (export / order / transfer) */
   checkStock?: boolean;
+  /** Optional warehouse ID to display & validate per-warehouse stock */
+  warehouseId?: string;
   books?: Book[];
 }
 
@@ -36,6 +46,7 @@ export function ProductLines({
   withPrice = true,
   priceLabel = "Giá nhập",
   checkStock = false,
+  warehouseId,
   books: providedBooks,
 }: ProductLinesProps) {
   const localBooks = useBooks();
@@ -55,7 +66,8 @@ export function ProductLines({
     <div className="space-y-3">
       {lines.map((line, i) => {
         const book = books.find((b) => String(b.id) === String(line.bookId));
-        const over = checkStock && book ? line.quantity > book.stock : false;
+        const availableStock = book ? getBookWarehouseStock(book, warehouseId) : 0;
+        const over = checkStock && book ? line.quantity > availableStock : false;
         const bookBasePrice = book
           ? isImport
             ? Number(book.purchasePrice ?? 0)
@@ -106,18 +118,21 @@ export function ProductLines({
                           : "Đã chọn hết tất cả sách trong kho."}
                       </div>
                     ) : (
-                      availableBooks.map((b) => (
-                        <SelectItem key={b.id} value={String(b.id)}>
-                          <span className="font-medium">{b.title}</span>
-                          {b.author ? (
-                            <span className="ml-1 text-xs text-muted-foreground">
-                              {" "}
-                              — {b.author}
-                            </span>
-                          ) : null}
-                          {checkStock ? ` (tồn ${b.stock})` : ""}
-                        </SelectItem>
-                      ))
+                      availableBooks.map((b) => {
+                        const whStock = getBookWarehouseStock(b, warehouseId);
+                        return (
+                          <SelectItem key={b.id} value={String(b.id)}>
+                            <span className="font-medium">{b.title}</span>
+                            {b.author ? (
+                              <span className="ml-1 text-xs text-muted-foreground">
+                                {" "}
+                                — {b.author}
+                              </span>
+                            ) : null}
+                            {` (tồn ${whStock})`}
+                          </SelectItem>
+                        );
+                      })
                     )}
                   </SelectContent>
                 </Select>
@@ -126,14 +141,23 @@ export function ProductLines({
                     <span
                       className={over ? "font-medium text-destructive" : "text-muted-foreground"}
                     >
-                      Tồn kho:{" "}
-                      <strong className="font-semibold text-foreground">{book.stock}</strong> cuốn
+                      {warehouseId ? "Tồn tại kho chọn: " : "Tổng tồn kho: "}
+                      <strong className="font-semibold text-foreground">
+                        {availableStock}
+                      </strong>{" "}
+                      cuốn
                     </span>
-                    <span className="text-muted-foreground">•</span>
-                    <span className="text-muted-foreground">
-                      {isImport ? "Giá nhập sách: " : "Giá bán sách: "}
-                      <strong className="text-foreground">{formatCurrency(bookBasePrice)}</strong>
-                    </span>
+                    {withPrice ? (
+                      <>
+                        <span className="text-muted-foreground">•</span>
+                        <span className="text-muted-foreground">
+                          {isImport ? "Giá nhập sách: " : "Giá bán sách: "}
+                          <strong className="text-foreground">
+                            {formatCurrency(bookBasePrice)}
+                          </strong>
+                        </span>
+                      </>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -155,7 +179,9 @@ export function ProductLines({
                 />
                 {over ? (
                   <p className="text-[11px] font-medium text-destructive">
-                    Không đủ tồn ({book?.stock} cuốn)
+                    {availableStock <= 0
+                      ? "Kho đã hết sách này"
+                      : `Không đủ tồn (còn ${availableStock} cuốn)`}
                   </p>
                 ) : null}
               </div>

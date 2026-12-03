@@ -127,7 +127,7 @@ export function DateRangePicker({
             variant="outline"
             size="sm"
             className={cn(
-              "h-9 justify-start gap-1.5 font-normal",
+              "h-9 min-w-0 justify-start gap-1.5 font-normal",
               !value?.from && "text-muted-foreground",
             )}
             aria-label="Lọc theo khoảng ngày"

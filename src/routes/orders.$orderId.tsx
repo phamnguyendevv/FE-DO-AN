@@ -213,6 +213,9 @@ function OrderDetailPage() {
           </StatusBadge>
           <StatusBadge tone={paymentTone[order.payment]}>{paymentLabel[order.payment]}</StatusBadge>
           <StatusBadge tone="info">{order.shippingMethod}</StatusBadge>
+          {order.warehouseName && (
+            <StatusBadge tone="neutral">Kho: {order.warehouseName}</StatusBadge>
+          )}
           {order.trackingCode &&
             (isSpx ? (
               <StatusBadge tone="warning">SPX: {order.trackingCode}</StatusBadge>
@@ -984,7 +987,9 @@ function OrderWorkflow({ order }: { order: Order }) {
       const updated = await orderApi.updateStatus(order.id, next);
       queryClient.setQueryData(["order", order.id], updated);
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
-      await queryClient.invalidateQueries({ queryKey: ["books", "live-list"] });
+      await queryClient.invalidateQueries({ queryKey: ["books"] });
+      await queryClient.invalidateQueries({ queryKey: ["inventory"] });
+      await queryClient.invalidateQueries({ queryKey: ["inventory-summary"] });
       toast.success(`Đơn ${order.orderCode || order.id} → ${orderStatusLabel[next]}`, {
         description:
           next === "CANCELLED" || next === "RETURNED"

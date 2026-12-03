@@ -41,6 +41,11 @@ export interface ServerPaginationProps {
   pageSizeOptions?: number[];
 }
 
+export interface DataTableSort {
+  key: string;
+  dir: "asc" | "desc";
+}
+
 interface DataTableProps<T> {
   columns: DataTableColumn<T>[];
   data: T[];
@@ -52,6 +57,9 @@ interface DataTableProps<T> {
   emptyTitle?: string;
   emptyDescription?: string;
   rowActions?: (row: T) => ReactNode;
+  onRowClick?: (row: T) => void;
+  sort?: DataTableSort | null;
+  onSortChange?: (sort: DataTableSort | null) => void;
   serverPagination?: ServerPaginationProps;
 }
 
@@ -66,9 +74,13 @@ export function DataTable<T>({
   emptyTitle = "Không có dữ liệu",
   emptyDescription,
   rowActions,
+  onRowClick,
+  sort: controlledSort,
+  onSortChange,
   serverPagination,
 }: DataTableProps<T>) {
-  const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
+  const [internalSort, setInternalSort] = useState<DataTableSort | null>(null);
+  const sort = controlledSort !== undefined ? controlledSort : internalSort;
   const [clientPage, setClientPage] = useState(1);
 
   const sorted = useMemo(() => {
@@ -87,19 +99,27 @@ export function DataTable<T>({
   }, [data, sort, columns]);
 
   const isServer = Boolean(serverPagination);
-  const currentPage = isServer ? serverPagination!.page : clientPage;
   const effectivePageSize = isServer ? serverPagination!.pageSize : pageSize;
   const totalCount = isServer ? serverPagination!.total : sorted.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / effectivePageSize));
+  const currentPage = isServer ? serverPagination!.page : Math.min(clientPage, totalPages);
 
   const rows = isServer
     ? sorted
     : sorted.slice((currentPage - 1) * effectivePageSize, currentPage * effectivePageSize);
 
-  const toggleSort = (key: string) =>
-    setSort((s) =>
-      s?.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" },
-    );
+  const toggleSort = (key: string) => {
+    const next: DataTableSort =
+      sort?.key === key ? { key, dir: sort.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" };
+    if (onSortChange) {
+      onSortChange(next);
+    } else {
+      setInternalSort(next);
+    }
+    if (!isServer) {
+      setClientPage(1);
+    }
+  };
 
   const handlePageChange = (newPage: number) => {
     if (newPage < 1 || newPage > totalPages) return;
@@ -171,9 +191,13 @@ export function DataTable<T>({
                         >
                           {col.header}
                           {sort?.key === col.key ? (
-                            <ArrowUp className="h-3 w-3" />
+                            sort.dir === "asc" ? (
+                              <ArrowUp className="h-3 w-3 text-primary" />
+                            ) : (
+                              <ArrowDown className="h-3 w-3 text-primary" />
+                            )
                           ) : (
-                            <ArrowDown className="h-3 w-3" />
+                            <ChevronsUpDown className="h-3 w-3 opacity-50" />
                           )}
                         </button>
                       ) : (
@@ -188,7 +212,11 @@ export function DataTable<T>({
               </TableHeader>
               <TableBody>
                 {rows.map((row) => (
-                  <TableRow key={rowKey(row)}>
+                  <TableRow
+                    key={rowKey(row)}
+                    onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    className={onRowClick ? "cursor-pointer hover:bg-muted/60" : undefined}
+                  >
                     {columns.map((col) => (
                       <TableCell
                         key={col.key}
@@ -198,7 +226,9 @@ export function DataTable<T>({
                       </TableCell>
                     ))}
                     {rowActions ? (
-                      <TableCell className="py-3 text-right">{rowActions(row)}</TableCell>
+                      <TableCell className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                        {rowActions(row)}
+                      </TableCell>
                     ) : null}
                   </TableRow>
                 ))}

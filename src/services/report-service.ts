@@ -120,7 +120,10 @@ export const growthHint = (current: number, previous: number) => {
   };
 };
 
-function accumulateMovementTotals(movements: StockMovement[]): { nhap: number; xuat: number } {
+function accumulateMovementTotals(
+  movements: StockMovement[],
+  includeTransfers = false,
+): { nhap: number; xuat: number } {
   let nhap = 0;
   let xuat = 0;
   for (const movement of movements) {
@@ -128,6 +131,10 @@ function accumulateMovementTotals(movements: StockMovement[]): { nhap: number; x
     if (movement.type === "IMPORT" || movement.type === "RESTOCK") {
       nhap += qty;
     } else if (movement.type === "EXPORT" || movement.type === "SALE") {
+      xuat += qty;
+    } else if (includeTransfers && movement.type === "TRANSFER_IN") {
+      nhap += qty;
+    } else if (includeTransfers && movement.type === "TRANSFER_OUT") {
       xuat += qty;
     } else if (movement.type === "ADJUST") {
       if (movement.afterStock >= movement.beforeStock) {
@@ -323,6 +330,7 @@ export function buildStockMovementSeries(
   movements: StockMovement[],
   months = 6,
   now: Date = new Date(),
+  includeTransfers = false,
 ): StockMovementPoint[] {
   return Array.from({ length: months }, (_, index) => {
     const date = new Date(now.getFullYear(), now.getMonth() - months + index + 1, 1);
@@ -330,7 +338,7 @@ export function buildStockMovementSeries(
       const movedAt = new Date(movement.createdAt);
       return movedAt.getFullYear() === date.getFullYear() && movedAt.getMonth() === date.getMonth();
     });
-    const { nhap, xuat } = accumulateMovementTotals(monthMovements);
+    const { nhap, xuat } = accumulateMovementTotals(monthMovements, includeTransfers);
     return {
       month: `T${String(date.getMonth() + 1).padStart(2, "0")}`,
       nhap,

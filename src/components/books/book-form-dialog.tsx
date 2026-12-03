@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/select";
 import { bookApi, mapBookApiItem } from "@/lib/book-api";
 import { bookFormSchema, type BookFormValues as FormValues } from "@/lib/book-form-schema";
-import { useCategories } from "@/hooks/use-store";
+import { useCategories, useWarehouses } from "@/hooks/use-store";
 import type { Book } from "@/types";
 
 interface BookFormDialogProps {
@@ -44,7 +44,12 @@ export function BookFormDialog({ trigger, book }: BookFormDialogProps) {
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const categories = useCategories().map((category) => category.name);
+  const warehouses = useWarehouses().filter((w) => w.isActive);
+  const [initialWarehouseId, setInitialWarehouseId] = useState<string>("");
   const queryClient = useQueryClient();
+
+  const defaultWarehouse = warehouses.find((w) => w.isDefault) ?? warehouses[0];
+  const effectiveWarehouseId = initialWarehouseId || defaultWarehouse?.id || "";
 
   const form = useForm<FormValues>({
     resolver: zodResolver(bookFormSchema),
@@ -68,19 +73,28 @@ export function BookFormDialog({ trigger, book }: BookFormDialogProps) {
   const onSubmit = async (values: FormValues) => {
     setSubmitting(true);
     try {
-      const payload = {
+      const basePayload = {
         title: values.title,
         author: values.author,
         category: values.category,
         purchasePrice: Number(values.purchasePrice),
         sellingPrice: Number(values.sellingPrice),
-        stock: Number(values.stock),
         minStock: Number(values.minStock),
       };
 
-      const saved = book ? await bookApi.update(book.id, payload) : await bookApi.create(payload);
+      const saved = book
+        ? await bookApi.update(book.id, basePayload)
+        : await bookApi.create({
+            ...basePayload,
+            stock: Number(values.stock),
+            ...(effectiveWarehouseId ? { warehouseId: Number(effectiveWarehouseId) } : {}),
+          });
       mapBookApiItem(saved);
-      await queryClient.invalidateQueries({ queryKey: ["books"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["books"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventory"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventory-summary"] }),
+      ]);
 
       setOpen(false);
       toast.success(book ? "Cập nhật sách thành công" : "Thêm sách thành công");
@@ -202,14 +216,43 @@ export function BookFormDialog({ trigger, book }: BookFormDialogProps) {
                   name="stock"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Tồn kho</FormLabel>
+                      <FormLabel>{book ? "Tổng tồn 3 kho" : "Tồn kho ban đầu"}</FormLabel>
                       <FormControl>
-                        <Input type="number" min={0} {...field} />
+                        <Input type="number" min={0} disabled={Boolean(book)} {...field} />
                       </FormControl>
+                      {book ? (
+                        <p className="text-[11px] text-muted-foreground">
+                          {book.warehouseStocks && book.warehouseStocks.length > 0
+                            ? book.warehouseStocks
+                                .map((ws) => `${ws.warehouseCode}: ${ws.stock}`)
+                                .join(" · ")
+                            : "Thay đổi tồn kho qua Nhập / Xuất / Chuyển / Kiểm kê."}
+                        </p>
+                      ) : null}
                       <FormMessage />
                     </FormItem>
                   )}
                 />
+                {!book && warehouses.length > 0 ? (
+                  <div className="space-y-2">
+                    <FormLabel>Kho nhận tồn ban đầu</FormLabel>
+                    <Select
+                      value={effectiveWarehouseId}
+                      onValueChange={(v) => setInitialWarehouseId(v)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Chọn kho" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {warehouses.map((w) => (
+                          <SelectItem key={w.id} value={w.id}>
+                            {w.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
                 <FormField
                   control={form.control}
                   name="minStock"

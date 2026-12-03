@@ -221,11 +221,28 @@ function BooksPage() {
     },
     {
       key: "stock",
-      header: "Tồn",
+      header: "Tổng tồn (theo kho)",
       align: "right",
       sortable: true,
       value: (b) => b.stock ?? 0,
-      cell: (b) => <span className="tabular-nums font-semibold">{b.stock ?? 0}</span>,
+      cell: (b) => (
+        <div className="text-right">
+          <span className="tabular-nums font-semibold">{b.stock ?? 0}</span>
+          {b.warehouseStocks && b.warehouseStocks.length > 0 ? (
+            <div className="mt-0.5 flex flex-wrap justify-end gap-1">
+              {b.warehouseStocks.map((ws) => (
+                <span
+                  key={ws.warehouseId}
+                  className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums"
+                  title={ws.warehouseName}
+                >
+                  {ws.warehouseCode}: {ws.stock}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ),
     },
     {
       key: "status",

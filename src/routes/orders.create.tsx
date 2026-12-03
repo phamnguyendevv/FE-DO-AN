@@ -22,7 +22,12 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageContainer } from "@/components/layout/page-container";
 import { PageHeader } from "@/components/shared/page-header";
-import { ProductLines, type ProductLine } from "@/components/inventory/product-lines";
+import {
+  ProductLines,
+  getBookWarehouseStock,
+  type ProductLine,
+} from "@/components/inventory/product-lines";
+import { TransferConfirmDialog } from "@/components/inventory/transfer-confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,8 +46,13 @@ import {
 import { cn } from "@/lib/utils";
 import { formatCurrency, formatNumber } from "@/utils/format";
 import { orderApi } from "@/lib/order-api";
+import { defineAbilityFor } from "@/lib/ability";
+import { buildWarehouseTransferPlan, executePlannedTransfers } from "@/lib/warehouse-transfer-plan";
+import { useAuth } from "@/hooks/use-auth";
 import { useLiveBooks } from "@/hooks/use-live-books";
 import { usePaginatedOrders } from "@/hooks/use-paginated-orders";
+import { useWarehouses } from "@/hooks/use-store";
+import type { Book } from "@/types";
 import { ghnApi, type GhnWard } from "@/lib/ghn-api";
 import { normalizeText } from "@/lib/vn-address-parser";
 import { geminiParseCustomerAndAddress, geminiParseProducts } from "@/lib/gemini-order-parser";
@@ -78,8 +88,19 @@ interface WardOption extends GhnWard {
 function CreateOrderPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const ability = useMemo(() => defineAbilityFor(user), [user]);
+  const canTransferStock = ability.can("create", "WarehouseTransfer");
   const booksQuery = useLiveBooks();
   const books = booksQuery.data ?? [];
+  const warehouses = useWarehouses().filter((w) => w.isActive);
+  const defaultWarehouse = warehouses.find((w) => w.isDefault) ?? warehouses[0];
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>("");
+  const effectiveWarehouseId = selectedWarehouseId || defaultWarehouse?.id || "";
+  const [transferDialogMode, setTransferDialogMode] = useState<
+    "transfer-only" | "transfer-and-submit" | null
+  >(null);
+  const [isTransferring, setIsTransferring] = useState(false);
   const { orders } = usePaginatedOrders({ page: 1, size: 100 });
 
   // Chế độ địa chỉ: MỚI (2 cấp) vs CŨ (3 cấp)
@@ -570,41 +591,36 @@ function CreateOrderPage() {
     }
   };
 
-  const submit = async () => {
-    setError(null);
-    if (booksQuery.isLoading || booksQuery.error) {
-      setError("Không thể tạo đơn khi chưa tải được danh sách sách từ máy chủ.");
-      return;
-    }
+  const selectedProductItems = useMemo(
+    () =>
+      lines
+        .filter((l) => l.bookId && l.quantity > 0)
+        .map((l) => {
+          const book = books.find((b) => String(b.id) === String(l.bookId));
+          return book ? { book, neededQuantity: l.quantity } : null;
+        })
+        .filter((item): item is { book: Book; neededQuantity: number } => Boolean(item)),
+    [lines, books],
+  );
 
-    if (!customer.name.trim() || !customer.phone.trim()) {
-      setError("Vui lòng nhập họ tên và số điện thoại khách hàng.");
-      return;
-    }
+  const transferPlan = useMemo(
+    () =>
+      effectiveWarehouseId
+        ? buildWarehouseTransferPlan({
+            targetWarehouseId: effectiveWarehouseId,
+            warehouses,
+            items: selectedProductItems,
+          })
+        : null,
+    [effectiveWarehouseId, warehouses, selectedProductItems],
+  );
 
-    const selectedLines = lines.filter((line) => line.bookId && line.quantity > 0);
-    if (selectedLines.length === 0 || selectedLines.length !== lines.length) {
-      setError("Vui lòng chọn ít nhất một đầu sách và kiểm tra số lượng.");
-      return;
-    }
-    const unavailableLine = selectedLines.find((line) => {
-      const book = books.find((item) => item.id === line.bookId);
-      return !book || line.quantity > book.stock;
-    });
-    if (unavailableLine) {
-      setError("Một hoặc nhiều đầu sách không còn đủ tồn kho. Vui lòng kiểm tra lại.");
-      return;
-    }
-
-    if (carrierType === "SPX" && provinces.length > 0 && (!districtId || !wardCode)) {
-      setError("Vui lòng chọn đầy đủ Tỉnh/Thành, Quận/Huyện, Phường/Xã để giao hàng SPX.");
-      return;
-    }
-
+  const createOrderRequest = async () => {
     setSubmitting(true);
 
     try {
       const res = await orderApi.create({
+        warehouseId: Number(effectiveWarehouseId),
         customerName: customer.name,
         customerPhone: customer.phone,
         customerAddress: fullAddress || customer.detailAddress,
@@ -632,7 +648,9 @@ function CreateOrderPage() {
 
       queryClient.invalidateQueries({ queryKey: ["orders"] });
       queryClient.invalidateQueries({ queryKey: ["order-audit-logs"] });
-      queryClient.invalidateQueries({ queryKey: ["books", "live-list"] });
+      queryClient.invalidateQueries({ queryKey: ["books"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory-summary"] });
 
       toast.success(`Tạo đơn hàng ${res.orderCode || res.id} thành công — tồn kho đã được trừ`);
       navigate({ to: "/orders" });
@@ -641,6 +659,86 @@ function CreateOrderPage() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleConfirmOrderTransfer = async () => {
+    if (!transferPlan || !transferPlan.canFulfillViaTransfer || isTransferring) return;
+    setIsTransferring(true);
+    try {
+      const createdTransfers = await executePlannedTransfers(
+        transferPlan.transfersBySource,
+        `Điều chuyển bổ sung theo xác nhận tạo đơn hàng (${customer.name || "Khách"})`,
+      );
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["books"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventory"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventory-summary"] }),
+      ]);
+      const mode = transferDialogMode;
+      setTransferDialogMode(null);
+      setError(null);
+      const codes = createdTransfers.map((t) => t.transferCode).join(", ");
+      toast.success(`Đã xác nhận chuyển kho (${codes}).`);
+      if (mode === "transfer-and-submit") {
+        await createOrderRequest();
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể tạo phiếu chuyển kho.");
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
+  const submit = async () => {
+    setError(null);
+    if (booksQuery.isLoading || booksQuery.error) {
+      setError("Không thể tạo đơn khi chưa tải được danh sách sách từ máy chủ.");
+      return;
+    }
+
+    if (!customer.name.trim() || !customer.phone.trim()) {
+      setError("Vui lòng nhập họ tên và số điện thoại khách hàng.");
+      return;
+    }
+
+    const selectedLines = lines.filter((line) => line.bookId && line.quantity > 0);
+    if (selectedLines.length === 0 || selectedLines.length !== lines.length) {
+      setError("Vui lòng chọn ít nhất một đầu sách và kiểm tra số lượng.");
+      return;
+    }
+    if (!effectiveWarehouseId) {
+      setError("Vui lòng chọn kho xuất hàng.");
+      return;
+    }
+
+    if (carrierType === "SPX" && provinces.length > 0 && (!districtId || !wardCode)) {
+      setError("Vui lòng chọn đầy đủ Tỉnh/Thành, Quận/Huyện, Phường/Xã để giao hàng SPX.");
+      return;
+    }
+
+    if (transferPlan && transferPlan.shortages.length > 0) {
+      if (transferPlan.canFulfillViaTransfer) {
+        if (!canTransferStock) {
+          setError(
+            "Kho đang chọn không đủ hàng (các kho khác còn hàng bổ sung), nhưng tài khoản của bạn không có quyền tạo phiếu chuyển kho.",
+          );
+          return;
+        }
+        setTransferDialogMode("transfer-and-submit");
+        return;
+      }
+
+      const firstUnresolvable = transferPlan.unresolvable[0];
+      const whName = warehouses.find((w) => w.id === effectiveWarehouseId)?.name ?? "kho đã chọn";
+      if (firstUnresolvable) {
+        setError(
+          `Sách "${firstUnresolvable.bookTitle}" tại ${whName} và tất cả kho đang hoạt động cộng lại chỉ còn ${firstUnresolvable.totalAvailableAcrossActiveWarehouses} cuốn, không đủ ${firstUnresolvable.requestedQuantity}.`,
+        );
+        return;
+      }
+    }
+
+    await createOrderRequest();
   };
 
   return (
@@ -1140,12 +1238,80 @@ function CreateOrderPage() {
                   </div>
                 </div>
 
+                {/* Chọn kho xuất hàng (chặn kho hết hàng) */}
+                {warehouses.length > 0 ? (
+                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+                    <Label className="text-xs font-semibold">
+                      Kho xuất hàng <span className="text-destructive">*</span>
+                    </Label>
+                    <Select
+                      value={effectiveWarehouseId}
+                      onValueChange={(val) => {
+                        setSelectedWarehouseId(val);
+                      }}
+                    >
+                      <SelectTrigger className="h-9 bg-background">
+                        <SelectValue placeholder="Chọn kho xuất hàng" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {warehouses.map((wh) => {
+                          const selectedItems = lines.filter((l) => l.bookId);
+                          const lackingItem = selectedItems.find((l) => {
+                            const bk = books.find((b) => b.id === l.bookId);
+                            const st = bk ? getBookWarehouseStock(bk, wh.id) : 0;
+                            return st <= 0 || st < l.quantity;
+                          });
+                          return (
+                            <SelectItem key={wh.id} value={wh.id}>
+                              {wh.name}
+                              {lackingItem ? " — (Thiếu hàng tại kho này)" : ""}
+                            </SelectItem>
+                          );
+                        })}
+                      </SelectContent>
+                    </Select>
+                    {transferPlan?.canFulfillViaTransfer ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+                        <span className="text-amber-800 dark:text-amber-200">
+                          Kho đang chọn thiếu{" "}
+                          {transferPlan.shortages
+                            .map((s) => `${formatNumber(s.missingQuantity)} "${s.bookTitle}"`)
+                            .join(", ")}
+                          , nhưng các kho khác có đủ hàng để chuyển bổ sung.
+                        </span>
+                        {canTransferStock ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 text-xs bg-background"
+                            onClick={() => setTransferDialogMode("transfer-only")}
+                          >
+                            Xác nhận chuyển kho bổ sung
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : lines.some((l) => {
+                        if (!l.bookId) return false;
+                        const bk = books.find((b) => b.id === l.bookId);
+                        const st = bk ? getBookWarehouseStock(bk, effectiveWarehouseId) : 0;
+                        return st <= 0 || l.quantity > st;
+                      }) ? (
+                      <p className="text-xs font-medium text-destructive">
+                        Kho đang chọn và các kho hoạt động khác không đủ tổng số lượng cho sản phẩm
+                        đã chọn.
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {/* Danh sách các dòng sản phẩm chi tiết */}
                 <ProductLines
                   books={books}
                   lines={lines}
                   onChange={setLines}
                   checkStock
+                  warehouseId={effectiveWarehouseId}
                   priceLabel="Giá bán"
                 />
                 {booksQuery.error ? (
@@ -1182,10 +1348,11 @@ function CreateOrderPage() {
                   <button
                     type="button"
                     onClick={() => setCarrierType("SPX")}
-                    className={`rounded-lg border p-3 text-left transition-all ${carrierType === "SPX"
-                      ? "border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 ring-1 ring-amber-500"
-                      : "border-border hover:bg-muted/50"
-                      }`}
+                    className={`rounded-lg border p-3 text-left transition-all ${
+                      carrierType === "SPX"
+                        ? "border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 ring-1 ring-amber-500"
+                        : "border-border hover:bg-muted/50"
+                    }`}
                   >
                     <div className="font-semibold text-sm flex items-center gap-1.5">
                       <Truck className="h-4 w-4 text-amber-600 dark:text-amber-400" /> Shopee Xpress
@@ -1199,10 +1366,11 @@ function CreateOrderPage() {
                   <button
                     type="button"
                     onClick={() => setCarrierType("STORE")}
-                    className={`rounded-lg border p-3 text-left transition-all ${carrierType === "STORE"
-                      ? "border-primary bg-primary/5 ring-1 ring-primary"
-                      : "border-border hover:bg-muted/50"
-                      }`}
+                    className={`rounded-lg border p-3 text-left transition-all ${
+                      carrierType === "STORE"
+                        ? "border-primary bg-primary/5 ring-1 ring-primary"
+                        : "border-border hover:bg-muted/50"
+                    }`}
                   >
                     <div className="font-semibold text-sm">Nhận tại cửa hàng</div>
                     <p className="text-xs text-muted-foreground mt-1">
@@ -1213,10 +1381,11 @@ function CreateOrderPage() {
                   <button
                     type="button"
                     onClick={() => setCarrierType("OTHER")}
-                    className={`rounded-lg border p-3 text-left transition-all ${carrierType === "OTHER"
-                      ? "border-primary bg-primary/5 ring-1 ring-primary"
-                      : "border-border hover:bg-muted/50"
-                      }`}
+                    className={`rounded-lg border p-3 text-left transition-all ${
+                      carrierType === "OTHER"
+                        ? "border-primary bg-primary/5 ring-1 ring-primary"
+                        : "border-border hover:bg-muted/50"
+                    }`}
                   >
                     <div className="font-semibold text-sm">Đơn vị khác</div>
                     <p className="text-xs text-muted-foreground mt-1">Tự nhập phí vận chuyển</p>
@@ -1358,6 +1527,22 @@ function CreateOrderPage() {
         open={addressBookOpen}
         onOpenChange={setAddressBookOpen}
         onSelectContact={handleSelectAddressBookContact}
+      />
+
+      {/* MODAL XÁC NHẬN CHUYỂN KHO BỔ SUNG */}
+      <TransferConfirmDialog
+        open={Boolean(transferDialogMode)}
+        onOpenChange={(open) => {
+          if (!open) setTransferDialogMode(null);
+        }}
+        plan={transferPlan}
+        confirmLabel={
+          transferDialogMode === "transfer-and-submit"
+            ? "Xác nhận chuyển kho & Tạo đơn"
+            : "Xác nhận chuyển kho"
+        }
+        submitting={isTransferring}
+        onConfirm={handleConfirmOrderTransfer}
       />
     </AppShell>
   );

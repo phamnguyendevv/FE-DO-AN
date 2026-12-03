@@ -365,9 +365,10 @@ export function exportOrdersToExcel(orders: Order[], filename = "danh_sach_don_h
 export function exportMovementsToExcel(movements: StockMovement[], filename = "so_kho_bien_dong") {
   const headers = [
     "Mã biến động",
+    "Kho hàng",
     "Tên sách",
     "Loại biến động",
-    "Số lượng",
+    "Biến động",
     "Tồn trước",
     "Tồn sau",
     "Chứng từ tham chiếu",
@@ -376,30 +377,47 @@ export function exportMovementsToExcel(movements: StockMovement[], filename = "s
     "Thời gian",
   ];
 
-  const rows = movements.map((m) => [
-    m.id,
-    m.bookTitle,
-    m.type === "IMPORT"
-      ? "Nhập kho"
-      : m.type === "EXPORT"
-        ? "Xuất kho"
-        : m.type === "SALE"
-          ? "Bán hàng"
-          : m.type === "RESTOCK"
-            ? "Hoàn kho"
-            : "Điều chỉnh kho",
-    m.quantity,
-    m.beforeStock,
-    m.afterStock,
-    m.referenceCode || "",
-    m.note || "",
-    m.createdBy || "",
-    new Date(m.createdAt).toLocaleString("vi-VN"),
-  ]);
+  const rows = movements.map((m) => {
+    const signedQty =
+      m.type === "IMPORT" || m.type === "RESTOCK" || m.type === "TRANSFER_IN"
+        ? Math.abs(m.quantity)
+        : m.type === "EXPORT" || m.type === "SALE" || m.type === "TRANSFER_OUT"
+          ? -Math.abs(m.quantity)
+          : m.afterStock - m.beforeStock;
+    const typeLabel =
+      m.type === "IMPORT"
+        ? "Nhập kho"
+        : m.type === "EXPORT"
+          ? "Xuất kho"
+          : m.type === "SALE"
+            ? "Bán hàng"
+            : m.type === "RESTOCK"
+              ? "Hoàn kho"
+              : m.type === "TRANSFER_OUT"
+                ? "Chuyển đi"
+                : m.type === "TRANSFER_IN"
+                  ? "Nhận chuyển kho"
+                  : "Điều chỉnh kho";
+
+    return [
+      m.id,
+      m.warehouseName || "Kho mặc định",
+      m.bookTitle,
+      typeLabel,
+      signedQty,
+      m.beforeStock,
+      m.afterStock,
+      m.referenceCode || "",
+      m.note || "",
+      m.createdBy || "",
+      new Date(m.createdAt).toLocaleString("vi-VN"),
+    ];
+  });
 
   const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
   ws["!cols"] = [
     { wch: 12 },
+    { wch: 24 },
     { wch: 32 },
     { wch: 18 },
     { wch: 12 },

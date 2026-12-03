@@ -29,6 +29,16 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { getBookWarehouseStock } from "@/components/inventory/product-lines";
+import { TransferConfirmDialog } from "@/components/inventory/transfer-confirm-dialog";
+import { buildWarehouseTransferPlan, executePlannedTransfers } from "@/lib/warehouse-transfer-plan";
 import { ReceiptK80 } from "@/components/pos/receipt-k80";
 import { BookCover } from "@/components/books/book-cover";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -36,6 +46,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useLiveBooks } from "@/hooks/use-live-books";
 import { usePaymentSocket } from "@/hooks/use-payment-socket";
 import { useCustomerLookup } from "@/hooks/use-customer-lookup";
+import { useWarehouses } from "@/hooks/use-store";
 import { useSepayConfig } from "@/hooks/use-system-settings";
 import { defineAbilityFor } from "@/lib/ability";
 
@@ -90,10 +101,25 @@ export function PosPage() {
   const navigate = useNavigate();
   const { user, hydrated } = useAuth();
   const ability = useMemo(() => defineAbilityFor(user), [user]);
+  const canTransferStock = ability.can("create", "WarehouseTransfer");
   const queryClient = useQueryClient();
   const sepayConfigQuery = useSepayConfig();
   const booksQuery = useLiveBooks(hydrated && !!user);
   const books = useMemo(() => booksQuery.data ?? [], [booksQuery.data]);
+  const warehouses = useWarehouses().filter((w) => w.isActive);
+  const defaultWarehouse = warehouses.find((w) => w.isDefault) ?? warehouses[0];
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>("");
+  const effectiveWarehouseId = selectedWarehouseId || defaultWarehouse?.id || "";
+  const [pendingPosTransfer, setPendingPosTransfer] = useState<{
+    bookId: string;
+    desiredTotalQty: number;
+    unitPrice: number;
+  } | null>(null);
+  const [isPosTransferring, setIsPosTransferring] = useState(false);
+  const getPosBookStock = useCallback(
+    (b: Book) => getBookWarehouseStock(b, effectiveWarehouseId),
+    [effectiveWarehouseId],
+  );
   const categories = useMemo(
     () =>
       Array.from(new Set(books.map((book) => book.category.trim()).filter(Boolean))).map(
@@ -232,10 +258,50 @@ export function PosPage() {
     total > 0 &&
     (typeof receivedCash !== "number" || isNaN(receivedCash) || receivedCash < total);
 
+  const promptTransferIfAvailable = useCallback(
+    (book: Book, desiredTotalQty: number, unitPrice: number) => {
+      const whStock = getPosBookStock(book);
+      const totalAcrossActive = warehouses.reduce(
+        (sum, w) => sum + Math.max(0, getBookWarehouseStock(book, w.id)),
+        0,
+      );
+      if (totalAcrossActive <= whStock) {
+        if (whStock <= 0) {
+          toast.error(`"${book.title}" đã hết hàng ở tất cả các kho!`);
+        } else {
+          toast.warning(
+            `Kho đang chọn chỉ còn ${whStock} cuốn "${book.title}" (các kho khác cũng đã hết).`,
+          );
+        }
+        return;
+      }
+      if (!canTransferStock) {
+        toast.warning(
+          `Kho đang chọn chỉ còn ${whStock} cuốn "${book.title}" (các kho khác còn ${totalAcrossActive - whStock} cuốn), nhưng tài khoản của bạn không có quyền chuyển kho.`,
+        );
+        return;
+      }
+      setPendingPosTransfer({
+        bookId: String(book.id),
+        desiredTotalQty: Math.min(totalAcrossActive, Math.max(whStock + 1, desiredTotalQty)),
+        unitPrice,
+      });
+    },
+    [canTransferStock, getPosBookStock, warehouses],
+  );
+
   // Add to cart
   const addToCart = (book: Book) => {
-    if (book.stock <= 0) {
-      toast.error(`"${book.title}" đã hết hàng trong kho!`);
+    const whStock = getPosBookStock(book);
+    const unitPrice = getBookSellingPrice(book);
+    if (whStock <= 0) {
+      promptTransferIfAvailable(book, 1, unitPrice);
+      return;
+    }
+
+    const existing = cart.find((item) => String(item.book.id) === String(book.id));
+    if (existing && existing.quantity >= whStock) {
+      promptTransferIfAvailable(book, existing.quantity + 1, existing.price);
       return;
     }
 
@@ -243,13 +309,10 @@ export function PosPage() {
       setCheckoutDeadline(Date.now() + CHECKOUT_TIMEOUT_MS);
     }
 
-    const unitPrice = getBookSellingPrice(book);
-
     setCart((prev) => {
-      const existing = prev.find((item) => String(item.book.id) === String(book.id));
-      if (existing) {
-        if (existing.quantity >= book.stock) {
-          toast.warning(`Kho chỉ còn ${book.stock} cuốn "${book.title}".`);
+      const prevExisting = prev.find((item) => String(item.book.id) === String(book.id));
+      if (prevExisting) {
+        if (prevExisting.quantity >= whStock) {
           return prev;
         }
         return prev.map((item) =>
@@ -264,23 +327,99 @@ export function PosPage() {
 
   // Update item quantity
   const updateQuantity = (bookId: string, delta: number) => {
+    const targetItem = cart.find((item) => String(item.book.id) === String(bookId));
+    if (!targetItem) return;
+    const liveBook = books.find((b) => String(b.id) === String(bookId)) ?? targetItem.book;
+
+    const nextQty = targetItem.quantity + delta;
+    if (nextQty > 0) {
+      const whStock = getPosBookStock(liveBook);
+      if (nextQty > whStock) {
+        promptTransferIfAvailable(liveBook, nextQty, targetItem.price);
+        return;
+      }
+    }
+
     setCart(
       (prev) =>
         prev
           .map((item) => {
             if (String(item.book.id) === String(bookId)) {
-              const nextQty = item.quantity + delta;
-              if (nextQty <= 0) return null;
-              if (nextQty > item.book.stock) {
-                toast.warning(`Kho chỉ còn ${item.book.stock} cuốn.`);
-                return item;
-              }
-              return { ...item, quantity: nextQty };
+              const updatedQty = item.quantity + delta;
+              if (updatedQty <= 0) return null;
+              return { ...item, book: liveBook, quantity: updatedQty };
             }
             return item;
           })
           .filter(Boolean) as CartItem[],
     );
+  };
+
+  const pendingPosBook = useMemo(
+    () =>
+      pendingPosTransfer
+        ? books.find((b) => String(b.id) === String(pendingPosTransfer.bookId))
+        : undefined,
+    [books, pendingPosTransfer],
+  );
+
+  const posTransferPlan = useMemo(
+    () =>
+      pendingPosTransfer && pendingPosBook && effectiveWarehouseId
+        ? buildWarehouseTransferPlan({
+            targetWarehouseId: effectiveWarehouseId,
+            warehouses,
+            items: [{ book: pendingPosBook, neededQuantity: pendingPosTransfer.desiredTotalQty }],
+          })
+        : null,
+    [pendingPosTransfer, pendingPosBook, effectiveWarehouseId, warehouses],
+  );
+
+  const posBookMaxAcrossActive = useMemo(() => {
+    if (!pendingPosBook) return 0;
+    return warehouses.reduce(
+      (sum, w) => sum + Math.max(0, getBookWarehouseStock(pendingPosBook, w.id)),
+      0,
+    );
+  }, [pendingPosBook, warehouses]);
+
+  const handleConfirmPosTransfer = async () => {
+    if (!pendingPosTransfer || !pendingPosBook || !posTransferPlan?.canFulfillViaTransfer) return;
+    setIsPosTransferring(true);
+    try {
+      const created = await executePlannedTransfers(
+        posTransferPlan.transfersBySource,
+        `Điều chuyển bổ sung tại quầy POS (${customerName || "Khách lẻ"})`,
+      );
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["books"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventory"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventory-summary"] }),
+      ]);
+
+      const nextQty = pendingPosTransfer.desiredTotalQty;
+      const unitPrice = pendingPosTransfer.unitPrice;
+      const bookSnapshot = pendingPosBook;
+      if (cart.length === 0) {
+        setCheckoutDeadline(Date.now() + CHECKOUT_TIMEOUT_MS);
+      }
+      setCart((prev) => {
+        const exists = prev.find((it) => String(it.book.id) === String(bookSnapshot.id));
+        if (exists) {
+          return prev.map((it) =>
+            String(it.book.id) === String(bookSnapshot.id) ? { ...it, quantity: nextQty } : it,
+          );
+        }
+        return [{ book: bookSnapshot, quantity: nextQty, price: unitPrice }, ...prev];
+      });
+      setPendingPosTransfer(null);
+      const codes = created.map((t) => t.transferCode).join(", ");
+      toast.success(`Đã chuyển kho bổ sung (${codes}) và cập nhật giỏ hàng.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể tạo phiếu chuyển kho.");
+    } finally {
+      setIsPosTransferring(false);
+    }
   };
 
   // Update item price
@@ -461,7 +600,7 @@ export function PosPage() {
   }, [cart.length, checkoutDeadline, clearCart, queryClient, sepayCreatedOrderId]);
 
   // Hotkeys: F2 (search), F4 (checkout), F9 (new sale)
-  const handleCheckoutRef = useRef<() => Promise<void> | void>(() => { });
+  const handleCheckoutRef = useRef<() => Promise<void> | void>(() => {});
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "F2") {
@@ -541,7 +680,9 @@ export function PosPage() {
         await orderApi.updatePayment(orderId, "PAID");
       }
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["books", "live-list"] }),
+        queryClient.invalidateQueries({ queryKey: ["books"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventory"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventory-summary"] }),
         queryClient.invalidateQueries({ queryKey: ["orders"] }),
       ]);
       return true;
@@ -570,6 +711,7 @@ export function PosPage() {
       try {
         const res = await orderApi.create({
           orderCode: posOrderCode,
+          ...(effectiveWarehouseId ? { warehouseId: Number(effectiveWarehouseId) } : {}),
           customerName: customerName || "Khách lẻ tại quầy",
           customerPhone: normalizePhone(customerPhone) || "0900000000",
           customerAddress: "Bán trực tiếp tại quầy POS",
@@ -595,7 +737,9 @@ export function PosPage() {
               : Math.min(deadline, Date.parse(res.expiresAt!)),
           );
         }
-        void queryClient.invalidateQueries({ queryKey: ["books", "live-list"] });
+        void queryClient.invalidateQueries({ queryKey: ["books"] });
+        void queryClient.invalidateQueries({ queryKey: ["inventory"] });
+        void queryClient.invalidateQueries({ queryKey: ["inventory-summary"] });
         void queryClient.invalidateQueries({ queryKey: ["orders"] });
         return res.id;
       } catch (error) {
@@ -779,9 +923,9 @@ export function PosPage() {
       img.complete
         ? Promise.resolve()
         : new Promise<void>((res) => {
-          img.addEventListener("load", () => res(), { once: true });
-          img.addEventListener("error", () => res(), { once: true });
-        }),
+            img.addEventListener("load", () => res(), { once: true });
+            img.addEventListener("error", () => res(), { once: true });
+          }),
     );
 
     await Promise.race([
@@ -851,6 +995,7 @@ export function PosPage() {
       } else {
         const res = await orderApi.create({
           orderCode: posOrderCode,
+          ...(effectiveWarehouseId ? { warehouseId: Number(effectiveWarehouseId) } : {}),
           customerName: customerName || "Khách lẻ tại quầy",
           customerPhone: normalizePhone(customerPhone) || "0900000000",
           customerAddress: "Bán trực tiếp tại quầy POS (SePay QR)",
@@ -870,7 +1015,9 @@ export function PosPage() {
         confirmedOrderId = res.id;
         setSepayCreatedOrderId(res.id);
         setSepayOrderCreated(true);
-        void queryClient.invalidateQueries({ queryKey: ["books", "live-list"] });
+        void queryClient.invalidateQueries({ queryKey: ["books"] });
+        void queryClient.invalidateQueries({ queryKey: ["inventory"] });
+        void queryClient.invalidateQueries({ queryKey: ["inventory-summary"] });
         void queryClient.invalidateQueries({ queryKey: ["orders"] });
       }
 
@@ -987,6 +1134,7 @@ export function PosPage() {
       // Tạo đơn mới cho CASH / CARD
       const res = await orderApi.create({
         orderCode: posOrderCode,
+        ...(effectiveWarehouseId ? { warehouseId: Number(effectiveWarehouseId) } : {}),
         customerName: customerName || "Khách lẻ tại quầy",
         customerPhone: normalizePhone(customerPhone) || "0900000000",
         customerAddress: "Bán trực tiếp tại quầy POS",
@@ -1019,7 +1167,9 @@ export function PosPage() {
         // Refresh customer stats & orders query
         queryClient.invalidateQueries({ queryKey: ["customers"], refetchType: "all" });
         queryClient.invalidateQueries({ queryKey: ["customer-orders"], refetchType: "all" });
-        void queryClient.invalidateQueries({ queryKey: ["books", "live-list"] });
+        void queryClient.invalidateQueries({ queryKey: ["books"] });
+        void queryClient.invalidateQueries({ queryKey: ["inventory"] });
+        void queryClient.invalidateQueries({ queryKey: ["inventory-summary"] });
         void queryClient.invalidateQueries({ queryKey: ["orders"] });
 
         setSuccessOrder(orderData);
@@ -1108,30 +1258,68 @@ export function PosPage() {
       <div className="flex flex-1 overflow-hidden relative pb-14 md:pb-0">
         {/* Left Column: Product Selection (Visible on desktop OR when mobileTab === 'products') */}
         <div
-          className={`flex flex-1 flex-col border-r bg-muted/20 overflow-hidden ${mobileTab === "products" ? "flex w-full" : "hidden md:flex"
-            }`}
+          className={`flex flex-1 flex-col border-r bg-muted/20 overflow-hidden ${
+            mobileTab === "products" ? "flex w-full" : "hidden md:flex"
+          }`}
         >
-          {/* Search & Category Filter */}
+          {/* Search, Warehouse & Category Filter */}
           <div className="p-2.5 sm:p-3 border-b bg-card space-y-2">
-            <div className="relative">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                ref={searchInputRef}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Tìm tên sách, tác giả, ISBN, barcode... (F2)"
-                className="pl-9 pr-8 h-9 text-xs sm:text-sm bg-background"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="absolute right-3 top-2.5 text-xs text-muted-foreground hover:text-foreground p-0.5 rounded"
-                  aria-label="Xóa tìm kiếm"
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  ref={searchInputRef}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Tìm tên sách, tác giả, ISBN, barcode... (F2)"
+                  className="pl-9 pr-8 h-9 text-xs sm:text-sm bg-background"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    className="absolute right-3 top-2.5 text-xs text-muted-foreground hover:text-foreground p-0.5 rounded"
+                    aria-label="Xóa tìm kiếm"
+                  >
+                    Xóa
+                  </button>
+                )}
+              </div>
+              {warehouses.length > 0 ? (
+                <Select
+                  value={effectiveWarehouseId}
+                  disabled={isSepayOrderLocked}
+                  onValueChange={(val) => {
+                    const lacking = cart.find(
+                      (item) => getBookWarehouseStock(item.book, val) < item.quantity,
+                    );
+                    if (lacking) {
+                      toast.error(
+                        `Kho này không đủ/hết hàng cho "${lacking.book.title}", không thể chuyển kho!`,
+                      );
+                      return;
+                    }
+                    setSelectedWarehouseId(val);
+                  }}
                 >
-                  Xóa
-                </button>
-              )}
+                  <SelectTrigger className="h-9 sm:w-56 text-xs bg-background">
+                    <SelectValue placeholder="Chọn kho bán hàng" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {warehouses.map((wh) => {
+                      const lacking = cart.some(
+                        (item) => getBookWarehouseStock(item.book, wh.id) < item.quantity,
+                      );
+                      return (
+                        <SelectItem key={wh.id} value={wh.id} disabled={lacking}>
+                          {wh.name}
+                          {lacking ? " (Hết / Thiếu)" : ""}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              ) : null}
             </div>
 
             {/* Category Pills (Touch friendly horizontal scroll) */}
@@ -1212,19 +1400,25 @@ export function PosPage() {
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-2.5 pb-16 md:pb-4">
                 {displayedBooks.map((b) => {
-                  const isOutOfStock = b.stock <= 0;
-                  const isLowStock = b.stock > 0 && b.stock <= (b.minStock || 10);
+                  const whStock = getPosBookStock(b);
+                  const otherWarehousesStock = warehouses
+                    .filter((w) => String(w.id) !== String(effectiveWarehouseId))
+                    .reduce((sum, w) => sum + Math.max(0, getBookWarehouseStock(b, w.id)), 0);
+                  const isOutOfStockEverywhere = whStock <= 0 && otherWarehousesStock <= 0;
+                  const canTransferFromOther = whStock <= 0 && otherWarehousesStock > 0;
+                  const isLowStock = whStock > 0 && whStock <= (b.minStock || 10);
                   const inCartItem = cart.find((it) => String(it.book.id) === String(b.id));
                   const bookPrice = getBookSellingPrice(b);
 
                   return (
                     <div
                       key={b.id}
-                      onClick={() => !isOutOfStock && !isSepayOrderLocked && addToCart(b)}
-                      className={`relative flex flex-col justify-between rounded-xl border p-2.5 sm:p-3 transition-all cursor-pointer select-none bg-card hover:border-primary hover:shadow-xs active:scale-[0.97] touch-manipulation ${isOutOfStock || isSepayOrderLocked
-                        ? "opacity-45 cursor-not-allowed bg-muted"
-                        : ""
-                        }`}
+                      onClick={() => !isOutOfStockEverywhere && !isSepayOrderLocked && addToCart(b)}
+                      className={`relative flex flex-col justify-between rounded-xl border p-2.5 sm:p-3 transition-all cursor-pointer select-none bg-card hover:border-primary hover:shadow-xs active:scale-[0.97] touch-manipulation ${
+                        isOutOfStockEverywhere || isSepayOrderLocked
+                          ? "opacity-45 cursor-not-allowed bg-muted"
+                          : ""
+                      }`}
                     >
                       {inCartItem && (
                         <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-[20px] px-1 items-center justify-center rounded-full bg-primary text-primary-foreground font-bold text-[10px] shadow">
@@ -1245,14 +1439,19 @@ export function PosPage() {
                             {b.category}
                           </Badge>
                           <span
-                            className={`font-semibold text-[10px] sm:text-[11px] shrink-0 ${isOutOfStock
-                              ? "text-destructive"
-                              : isLowStock
-                                ? "text-amber-500"
-                                : "text-emerald-600 dark:text-emerald-400"
-                              }`}
+                            className={`font-semibold text-[10px] sm:text-[11px] shrink-0 ${
+                              isOutOfStockEverywhere
+                                ? "text-destructive"
+                                : canTransferFromOther || isLowStock
+                                  ? "text-amber-500"
+                                  : "text-emerald-600 dark:text-emerald-400"
+                            }`}
                           >
-                            {isOutOfStock ? "Hết" : `Tồn: ${b.stock}`}
+                            {isOutOfStockEverywhere
+                              ? "Hết hàng"
+                              : canTransferFromOther
+                                ? `Kho khác: ${otherWarehousesStock}`
+                                : `Tồn: ${whStock}`}
                           </span>
                         </div>
 
@@ -1291,10 +1490,10 @@ export function PosPage() {
                             size="icon"
                             variant="ghost"
                             className="h-7 w-7 sm:h-6 sm:w-6 rounded-full bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary transition-colors active:scale-90"
-                            disabled={isOutOfStock || isSepayOrderLocked}
+                            disabled={isOutOfStockEverywhere || isSepayOrderLocked}
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (!isOutOfStock) addToCart(b);
+                              if (!isOutOfStockEverywhere) addToCart(b);
                             }}
                             aria-label={`Thêm ${b.title} vào giỏ`}
                           >
@@ -1357,8 +1556,9 @@ export function PosPage() {
 
         {/* Right Column: Cart & Payment (Visible on desktop OR when mobileTab === 'cart') */}
         <div
-          className={`flex flex-col bg-card border-l overflow-hidden ${mobileTab === "cart" ? "flex flex-1 w-full" : "hidden md:flex md:w-80 lg:w-96 shrink-0"
-            }`}
+          className={`flex flex-col bg-card border-l overflow-hidden ${
+            mobileTab === "cart" ? "flex flex-1 w-full" : "hidden md:flex md:w-80 lg:w-96 shrink-0"
+          }`}
         >
           {/* Cart Header */}
           <div className="p-2.5 sm:p-3 border-b flex items-center justify-between bg-muted/30">
@@ -1511,10 +1711,11 @@ export function PosPage() {
               <div
                 role="status"
                 aria-live="polite"
-                className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 text-xs ${checkoutSecondsRemaining <= 60
-                  ? "border-destructive/30 bg-destructive/10 text-destructive"
-                  : "border-border bg-background text-muted-foreground"
-                  }`}
+                className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 text-xs ${
+                  checkoutSecondsRemaining <= 60
+                    ? "border-destructive/30 bg-destructive/10 text-destructive"
+                    : "border-border bg-background text-muted-foreground"
+                }`}
               >
                 <span>Thời gian thanh toán còn lại</span>
                 <span className="font-mono font-bold tabular-nums">
@@ -1626,10 +1827,11 @@ export function PosPage() {
                   </div>
                 ) : (
                   <div
-                    className={`flex justify-between items-center text-xs p-1.5 rounded ${isCashInsufficient
-                      ? "bg-destructive/10 text-destructive font-semibold"
-                      : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
-                      }`}
+                    className={`flex justify-between items-center text-xs p-1.5 rounded ${
+                      isCashInsufficient
+                        ? "bg-destructive/10 text-destructive font-semibold"
+                        : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                    }`}
                   >
                     <span>{isCashInsufficient ? "Khách đưa thiếu:" : "Tiền thối lại:"}</span>
                     <span className="font-bold tabular-nums">
@@ -1772,8 +1974,9 @@ export function PosPage() {
 
             {/* Pay Button */}
             <Button
-              className={`w-full h-11 text-sm font-bold shadow-md gap-2 rounded-xl active:scale-[0.99] ${isCashInsufficient ? "opacity-60 cursor-not-allowed" : ""
-                }`}
+              className={`w-full h-11 text-sm font-bold shadow-md gap-2 rounded-xl active:scale-[0.99] ${
+                isCashInsufficient ? "opacity-60 cursor-not-allowed" : ""
+              }`}
               onClick={handleCheckout}
               disabled={
                 cart.length === 0 || isSubmitting || isCancellingSepay || isCashInsufficient
@@ -1797,10 +2000,11 @@ export function PosPage() {
         <button
           type="button"
           onClick={() => setMobileTab("products")}
-          className={`flex flex-col items-center justify-center h-full rounded-lg text-xs transition-all ${mobileTab === "products"
-            ? "text-primary font-bold bg-primary/10"
-            : "text-muted-foreground hover:text-foreground"
-            }`}
+          className={`flex flex-col items-center justify-center h-full rounded-lg text-xs transition-all ${
+            mobileTab === "products"
+              ? "text-primary font-bold bg-primary/10"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
         >
           <BookOpen className="h-4 w-4 mb-0.5" />
           <span>Chọn sách</span>
@@ -1809,10 +2013,11 @@ export function PosPage() {
         <button
           type="button"
           onClick={() => setMobileTab("cart")}
-          className={`relative flex flex-col items-center justify-center h-full rounded-lg text-xs transition-all ${mobileTab === "cart"
-            ? "text-primary font-bold bg-primary/10"
-            : "text-muted-foreground hover:text-foreground"
-            }`}
+          className={`relative flex flex-col items-center justify-center h-full rounded-lg text-xs transition-all ${
+            mobileTab === "cart"
+              ? "text-primary font-bold bg-primary/10"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
         >
           <div className="relative">
             <ShoppingCart className="h-4 w-4 mb-0.5" />
@@ -1951,6 +2156,32 @@ export function PosPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <TransferConfirmDialog
+        open={Boolean(pendingPosTransfer && pendingPosBook)}
+        onOpenChange={(open) => {
+          if (!open) setPendingPosTransfer(null);
+        }}
+        plan={posTransferPlan}
+        confirmLabel="Xác nhận chuyển kho"
+        submitting={isPosTransferring}
+        onConfirm={handleConfirmPosTransfer}
+        quantityControl={
+          pendingPosTransfer && pendingPosBook
+            ? {
+                bookTitle: pendingPosBook.title,
+                currentStockInTarget: getPosBookStock(pendingPosBook),
+                desiredTotalQty: pendingPosTransfer.desiredTotalQty,
+                minTotalQty: getPosBookStock(pendingPosBook) + 1,
+                maxTotalQty: posBookMaxAcrossActive,
+                onChangeDesiredTotalQty: (nextQty) =>
+                  setPendingPosTransfer((prev) =>
+                    prev ? { ...prev, desiredTotalQty: nextQty } : prev,
+                  ),
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

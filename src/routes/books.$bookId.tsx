@@ -147,17 +147,49 @@ function BookDetailPage() {
                     </StatusBadge>
                   }
                 />
-                <Row label="Tồn hiện tại" value={formatNumber(book.stock)} />
+                <Row label="Tổng tồn 3 kho" value={formatNumber(book.stock)} />
                 <Row label="Tồn tối thiểu" value={formatNumber(book.minStock)} />
                 <Row label="Giá trị tồn" value={formatCurrency(book.stock * purchasePrice)} />
               </div>
+              {book.warehouseStocks && book.warehouseStocks.length > 0 ? (
+                <>
+                  <Separator className="my-3" />
+                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Phân bổ theo kho
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {book.warehouseStocks.map((ws) => (
+                      <div
+                        key={ws.warehouseId}
+                        className="rounded-md border bg-muted/30 px-3 py-2 text-xs"
+                      >
+                        <p className="truncate font-medium text-foreground">{ws.warehouseName}</p>
+                        <p className="mt-0.5 text-muted-foreground">
+                          Tồn:{" "}
+                          <span
+                            className={`font-semibold tabular-nums ${
+                              ws.stock <= 0 ? "text-destructive" : "text-foreground"
+                            }`}
+                          >
+                            {formatNumber(ws.stock)}
+                          </span>{" "}
+                          cuốn
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : null}
               <Separator className="my-4" />
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" asChild>
                   <Link to="/inventory/import">Nhập kho</Link>
                 </Button>
                 <Button size="sm" variant="outline" asChild>
                   <Link to="/inventory/export">Xuất kho</Link>
+                </Button>
+                <Button size="sm" variant="outline" asChild>
+                  <Link to="/inventory/transfer">Chuyển kho</Link>
                 </Button>
               </div>
             </CardContent>

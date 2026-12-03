@@ -22,11 +22,14 @@ import { Route as RegisterRouteImport } from './routes/register'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SuppliersRouteImport } from './routes/suppliers'
 import { Route as UsersRouteImport } from './routes/users'
+import { Route as WarehousesRouteImport } from './routes/warehouses'
 import { Route as BooksIndexRouteImport } from './routes/books.index'
 import { Route as BooksBookIdRouteImport } from './routes/books.$bookId'
 import { Route as InventoryIndexRouteImport } from './routes/inventory.index'
+import { Route as InventoryAuditRouteImport } from './routes/inventory.audit'
 import { Route as InventoryExportRouteImport } from './routes/inventory.export'
 import { Route as InventoryImportRouteImport } from './routes/inventory.import'
+import { Route as InventoryTransferRouteImport } from './routes/inventory.transfer'
 import { Route as OrdersIndexRouteImport } from './routes/orders.index'
 import { Route as OrdersOrderIdRouteImport } from './routes/orders.$orderId'
 import { Route as OrdersCreateRouteImport } from './routes/orders.create'
@@ -98,6 +101,11 @@ const UsersRoute = UsersRouteImport.update({
   path: '/users',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WarehousesRoute = WarehousesRouteImport.update({
+  id: '/warehouses',
+  path: '/warehouses',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BooksIndexRoute = BooksIndexRouteImport.update({
   id: '/books/',
   path: '/books/',
@@ -113,6 +121,11 @@ const InventoryIndexRoute = InventoryIndexRouteImport.update({
   path: '/inventory/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InventoryAuditRoute = InventoryAuditRouteImport.update({
+  id: '/inventory/audit',
+  path: '/inventory/audit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InventoryExportRoute = InventoryExportRouteImport.update({
   id: '/inventory/export',
   path: '/inventory/export',
@@ -121,6 +134,11 @@ const InventoryExportRoute = InventoryExportRouteImport.update({
 const InventoryImportRoute = InventoryImportRouteImport.update({
   id: '/inventory/import',
   path: '/inventory/import',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InventoryTransferRoute = InventoryTransferRouteImport.update({
+  id: '/inventory/transfer',
+  path: '/inventory/transfer',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrdersIndexRoute = OrdersIndexRouteImport.update({
@@ -163,9 +181,12 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/suppliers': typeof SuppliersRoute
   '/users': typeof UsersRoute
+  '/warehouses': typeof WarehousesRoute
   '/books/$bookId': typeof BooksBookIdRoute
+  '/inventory/audit': typeof InventoryAuditRoute
   '/inventory/export': typeof InventoryExportRoute
   '/inventory/import': typeof InventoryImportRoute
+  '/inventory/transfer': typeof InventoryTransferRoute
   '/orders/$orderId': typeof OrdersOrderIdRoute
   '/orders/create': typeof OrdersCreateRoute
   '/shipping/$shippingId': typeof ShippingShippingIdRoute
@@ -188,9 +209,12 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/suppliers': typeof SuppliersRoute
   '/users': typeof UsersRoute
+  '/warehouses': typeof WarehousesRoute
   '/books/$bookId': typeof BooksBookIdRoute
+  '/inventory/audit': typeof InventoryAuditRoute
   '/inventory/export': typeof InventoryExportRoute
   '/inventory/import': typeof InventoryImportRoute
+  '/inventory/transfer': typeof InventoryTransferRoute
   '/orders/$orderId': typeof OrdersOrderIdRoute
   '/orders/create': typeof OrdersCreateRoute
   '/shipping/$shippingId': typeof ShippingShippingIdRoute
@@ -214,9 +238,12 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/suppliers': typeof SuppliersRoute
   '/users': typeof UsersRoute
+  '/warehouses': typeof WarehousesRoute
   '/books/$bookId': typeof BooksBookIdRoute
+  '/inventory/audit': typeof InventoryAuditRoute
   '/inventory/export': typeof InventoryExportRoute
   '/inventory/import': typeof InventoryImportRoute
+  '/inventory/transfer': typeof InventoryTransferRoute
   '/orders/$orderId': typeof OrdersOrderIdRoute
   '/orders/create': typeof OrdersCreateRoute
   '/shipping/$shippingId': typeof ShippingShippingIdRoute
@@ -241,9 +268,12 @@ export interface FileRouteTypes {
     | '/settings'
     | '/suppliers'
     | '/users'
+    | '/warehouses'
     | '/books/$bookId'
+    | '/inventory/audit'
     | '/inventory/export'
     | '/inventory/import'
+    | '/inventory/transfer'
     | '/orders/$orderId'
     | '/orders/create'
     | '/shipping/$shippingId'
@@ -266,9 +296,12 @@ export interface FileRouteTypes {
     | '/settings'
     | '/suppliers'
     | '/users'
+    | '/warehouses'
     | '/books/$bookId'
+    | '/inventory/audit'
     | '/inventory/export'
     | '/inventory/import'
+    | '/inventory/transfer'
     | '/orders/$orderId'
     | '/orders/create'
     | '/shipping/$shippingId'
@@ -291,9 +324,12 @@ export interface FileRouteTypes {
     | '/settings'
     | '/suppliers'
     | '/users'
+    | '/warehouses'
     | '/books/$bookId'
+    | '/inventory/audit'
     | '/inventory/export'
     | '/inventory/import'
+    | '/inventory/transfer'
     | '/orders/$orderId'
     | '/orders/create'
     | '/shipping/$shippingId'
@@ -317,9 +353,12 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   SuppliersRoute: typeof SuppliersRoute
   UsersRoute: typeof UsersRoute
+  WarehousesRoute: typeof WarehousesRoute
   BooksBookIdRoute: typeof BooksBookIdRoute
+  InventoryAuditRoute: typeof InventoryAuditRoute
   InventoryExportRoute: typeof InventoryExportRoute
   InventoryImportRoute: typeof InventoryImportRoute
+  InventoryTransferRoute: typeof InventoryTransferRoute
   OrdersOrderIdRoute: typeof OrdersOrderIdRoute
   OrdersCreateRoute: typeof OrdersCreateRoute
   ShippingShippingIdRoute: typeof ShippingShippingIdRoute
@@ -422,6 +461,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UsersRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/warehouses': {
+      id: '/warehouses'
+      path: '/warehouses'
+      fullPath: '/warehouses'
+      preLoaderRoute: typeof WarehousesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/books/': {
       id: '/books/'
       path: '/books'
@@ -443,6 +489,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InventoryIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/inventory/audit': {
+      id: '/inventory/audit'
+      path: '/inventory/audit'
+      fullPath: '/inventory/audit'
+      preLoaderRoute: typeof InventoryAuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/inventory/export': {
       id: '/inventory/export'
       path: '/inventory/export'
@@ -455,6 +508,13 @@ declare module '@tanstack/react-router' {
       path: '/inventory/import'
       fullPath: '/inventory/import'
       preLoaderRoute: typeof InventoryImportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/inventory/transfer': {
+      id: '/inventory/transfer'
+      path: '/inventory/transfer'
+      fullPath: '/inventory/transfer'
+      preLoaderRoute: typeof InventoryTransferRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/orders/': {
@@ -509,9 +569,12 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   SuppliersRoute: SuppliersRoute,
   UsersRoute: UsersRoute,
+  WarehousesRoute: WarehousesRoute,
   BooksBookIdRoute: BooksBookIdRoute,
+  InventoryAuditRoute: InventoryAuditRoute,
   InventoryExportRoute: InventoryExportRoute,
   InventoryImportRoute: InventoryImportRoute,
+  InventoryTransferRoute: InventoryTransferRoute,
   OrdersOrderIdRoute: OrdersOrderIdRoute,
   OrdersCreateRoute: OrdersCreateRoute,
   ShippingShippingIdRoute: ShippingShippingIdRoute,

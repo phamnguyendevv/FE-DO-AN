@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Download, FileSpreadsheet, Upload } from "lucide-react";
+import { ArrowLeft, Download, FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/layout/app-shell";
@@ -20,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useBooks } from "@/hooks/use-store";
+import { useBooks, useWarehouses } from "@/hooks/use-store";
 import { inventoryApi } from "@/lib/inventory-api";
 import { supplierApi } from "@/lib/supplier-api";
 import type { Supplier } from "@/types";
@@ -33,7 +33,7 @@ export const Route = createFileRoute("/inventory/import")({
       { title: "Nhập kho — BookStock" },
       {
         name: "description",
-        content: "Tạo phiếu nhập kho: chọn nhà cung cấp, sản phẩm, số lượng và giá nhập.",
+        content: "Tạo phiếu nhập kho: chọn kho nhận, nhà cung cấp, sản phẩm, số lượng và giá nhập.",
       },
       { property: "og:title", content: "Nhập kho — BookStock" },
       { property: "og:description", content: "Tạo phiếu nhập kho cho kho sách." },
@@ -46,6 +46,11 @@ function ImportPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const books = useBooks();
+  const warehouses = useWarehouses().filter((w) => w.isActive);
+  const defaultWarehouse = warehouses.find((w) => w.isDefault) ?? warehouses[0];
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>("");
+  const effectiveWarehouseId = selectedWarehouseId || defaultWarehouse?.id || "";
+
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>("");
   const [date, setDate] = useState(() => {
     const d = new Date();
@@ -94,8 +99,8 @@ function ImportPage() {
       }
 
       const newLines: ProductLine[] = [];
+      const unmatchedTitles: string[] = [];
       for (const row of data) {
-        // Find matching book in system
         const matched = books.find(
           (b) =>
             b.id === row.bookIdOrTitle ||
@@ -109,25 +114,41 @@ function ImportPage() {
             quantity: row.quantity,
             price: row.price > 0 ? row.price : matched.purchasePrice,
           });
+        } else {
+          unmatchedTitles.push(row.bookIdOrTitle);
         }
       }
 
       if (newLines.length > 0) {
         setLines(newLines);
         toast.success(`Đã nhập ${newLines.length} sản phẩm từ file Excel thành công!`);
+        if (unmatchedTitles.length > 0) {
+          toast.warning(
+            `Có ${unmatchedTitles.length} sách không tìm thấy trong hệ thống: ${unmatchedTitles.slice(0, 3).join(", ")}`,
+          );
+        }
       } else {
         toast.error("Không khớp được sản phẩm nào trong hệ thống với file Excel.");
       }
-    } catch (err: any) {
-      toast.error(err.message || "Lỗi đọc file Excel");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Lỗi đọc file Excel");
     } finally {
       if (excelInputRef.current) excelInputRef.current.value = "";
     }
   };
 
   const submit = async () => {
+    if (!effectiveWarehouseId) {
+      setError("Vui lòng chọn kho nhập hàng.");
+      return;
+    }
     if (!selectedSupplier) {
       setError("Vui lòng chọn nhà cung cấp.");
+      return;
+    }
+    const validLines = lines.filter((l) => l.bookId && l.quantity > 0);
+    if (validLines.length === 0 || validLines.length !== lines.length) {
+      setError("Vui lòng chọn đầy đủ sách và kiểm tra số lượng nhập (> 0).");
       return;
     }
 
@@ -136,11 +157,12 @@ function ImportPage() {
     setSubmitting(true);
     try {
       const payload = {
+        warehouseId: Number(effectiveWarehouseId),
         supplierId: Number(selectedSupplier.id),
         supplierName: selectedSupplier.name,
         importDate: date,
         ...(note ? { note } : {}),
-        lines: lines.map((line) => ({
+        lines: validLines.map((line) => ({
           bookId: line.bookId,
           quantity: line.quantity,
           price: line.price,
@@ -155,14 +177,12 @@ function ImportPage() {
         idempotencyKey: requestKeyRef.current.key,
       });
       toast.success(
-        `Đã tạo phiếu nhập ${receipt.receiptCode} (${receipt.totalItems} cuốn) — tồn kho đã cập nhật!`,
+        `Đã tạo phiếu nhập ${receipt.receiptCode} (${receipt.totalItems} cuốn) vào ${receipt.warehouseName || "kho"}!`,
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["books"] }),
         queryClient.invalidateQueries({ queryKey: ["inventory"] }),
         queryClient.invalidateQueries({ queryKey: ["inventory-summary"] }),
-        queryClient.invalidateQueries({ queryKey: ["inventory", "imports"] }),
-        queryClient.invalidateQueries({ queryKey: ["inventory", "movements"] }),
       ]);
       navigate({ to: "/inventory" });
     } catch (requestError) {
@@ -190,7 +210,7 @@ function ImportPage() {
 
         <PageHeader
           title="Tạo phiếu nhập kho"
-          description="Ghi nhận hàng nhập từ nhà cung cấp vào cơ sở dữ liệu và sổ kho."
+          description="Chọn kho nhận hàng từ nhà cung cấp, cập nhật tồn kho chi nhánh và sổ kho."
           actions={
             <div className="flex gap-2">
               <input
@@ -216,7 +236,24 @@ function ImportPage() {
               <CardHeader className="pb-2">
                 <CardTitle className="text-base">Thông tin phiếu</CardTitle>
               </CardHeader>
-              <CardContent className="grid gap-4 sm:grid-cols-2">
+              <CardContent className="grid gap-4 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label>
+                    Kho nhập hàng <span className="text-destructive">*</span>
+                  </Label>
+                  <Select value={effectiveWarehouseId} onValueChange={setSelectedWarehouseId}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Chọn kho nhập" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {warehouses.map((w) => (
+                        <SelectItem key={w.id} value={w.id}>
+                          {w.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <div className="space-y-1.5">
                   <Label>
                     Nhà cung cấp <span className="text-destructive">*</span>
@@ -259,7 +296,12 @@ function ImportPage() {
                 <CardTitle className="text-base">Sản phẩm nhập</CardTitle>
               </CardHeader>
               <CardContent>
-                <ProductLines lines={lines} onChange={setLines} priceLabel="Giá nhập" />
+                <ProductLines
+                  lines={lines}
+                  onChange={setLines}
+                  priceLabel="Giá nhập"
+                  warehouseId={effectiveWarehouseId}
+                />
               </CardContent>
             </Card>
 
@@ -282,6 +324,12 @@ function ImportPage() {
               <CardTitle className="text-base">Tổng kết phiếu nhập</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Kho nhận</span>
+                <span className="font-medium">
+                  {warehouses.find((w) => w.id === effectiveWarehouseId)?.name ?? "—"}
+                </span>
+              </div>
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Số dòng sản phẩm</span>
                 <span className="font-medium tabular-nums">{lines.length}</span>
